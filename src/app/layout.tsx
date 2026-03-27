@@ -10,12 +10,12 @@ export const metadata: Metadata = {
   description: 'Connect, chat, and find new vibes instantly.',
 };
 
-export default function RootLayout(props: {
+export default async function RootLayout(props: {
   children: React.ReactNode;
   params: Promise<any>;
 }) {
-  const params = use(props.params);
-  const { children } = props;
+  const params = await props.params;
+  const children = props.children;
 
   return (
     <html lang="en" className="dark">
