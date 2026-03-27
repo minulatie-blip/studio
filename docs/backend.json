@@ -1,3 +1,4 @@
+
 {
   "entities": {
     "UserProfile": {
@@ -165,6 +166,15 @@
         "createdAt": {
           "type": "string",
           "description": "Timestamp when the friendship was established.",
+          "format": "date-time"
+        },
+        "lastMessage": {
+          "type": "string",
+          "description": "The content of the most recent message exchanged."
+        },
+        "lastMessageTime": {
+          "type": "string",
+          "description": "Timestamp of the most recent message.",
           "format": "date-time"
         }
       },

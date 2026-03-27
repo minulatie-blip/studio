@@ -4,15 +4,13 @@
 import { useState, use } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Video, MessageCircle, Trash2, Search, Zap, Loader2 } from "lucide-react";
+import { Video, Search, Zap, Loader2, MessageSquareText, ChevronRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, doc } from "firebase/firestore";
+import { collection, query, orderBy } from "firebase/firestore";
 import { cn } from "@/lib/utils";
-import { deleteDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 import { useRouter } from "next/navigation";
 
 export default function FriendsPage(props: {
@@ -29,25 +27,27 @@ export default function FriendsPage(props: {
 
   const friendsQuery = useMemoFirebase(() => {
     if (!db || !user) return null;
-    return collection(db, "users", user.uid, "friendships");
+    return query(
+      collection(db, "users", user.uid, "friendships"),
+      orderBy("lastMessageTime", "desc")
+    );
   }, [db, user]);
 
   const { data: friends, isLoading: friendsLoading } = useCollection(friendsQuery);
 
-  const removeFriend = async (friendDocId: string) => {
-    if (!user || !db) return;
-    try {
-      const friendshipRef = doc(db, "users", user.uid, "friendships", friendDocId);
-      deleteDocumentNonBlocking(friendshipRef);
-      toast({ title: "Friend Removed" });
-    } catch (error: any) {
-      toast({ variant: "destructive", title: "Error", description: error.message });
-    }
-  };
-
   const filteredFriends = friends?.filter(f => 
     f.name?.toLowerCase().includes(search.toLowerCase())
   ) || [];
+
+  const formatTime = (timestamp: any) => {
+    if (!timestamp) return "";
+    const date = new Date(timestamp.seconds * 1000);
+    const now = new Date();
+    if (date.toDateString() === now.toDateString()) {
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  };
 
   if (isUserLoading) return null;
 
@@ -67,82 +67,73 @@ export default function FriendsPage(props: {
   return (
     <div className="min-h-screen bg-background pb-20 md:pt-20">
       <Navbar />
-      <main className="max-w-4xl mx-auto px-6 py-12">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-12">
-          <div>
-            <h1 className="text-4xl font-headline font-bold mb-2">My Circle</h1>
-            <p className="text-muted-foreground">Keep track of the people you vibe with.</p>
+      <main className="max-w-xl mx-auto py-8">
+        <div className="px-6 mb-8">
+          <div className="flex items-center justify-between mb-6">
+            <h1 className="text-3xl font-headline font-bold">Messages</h1>
+            <Button size="icon" variant="ghost" className="rounded-full bg-primary/10 text-primary" onClick={() => router.push('/chat?mode=live')}>
+               <Video className="w-5 h-5" />
+            </Button>
           </div>
-          <Button onClick={() => router.push('/chat?mode=live')} className="rounded-2xl h-14 px-8 font-bold shadow-lg shadow-primary/20 gradient-bg border-none">
-            <Video className="w-5 h-5 mr-2" />
-            Go Live Now
-          </Button>
-        </div>
 
-        <div className="relative mb-8">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground w-5 h-5" />
-          <Input 
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search your circle..." 
-            className="h-14 pl-12 rounded-2xl bg-card border-none shadow-sm"
-          />
+          <div className="relative mb-6">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground w-4 h-4" />
+            <Input 
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search chats..." 
+              className="h-11 pl-10 rounded-xl bg-card border-none shadow-sm focus-visible:ring-1"
+            />
+          </div>
         </div>
 
         {friendsLoading ? (
           <div className="flex justify-center py-20">
-            <Loader2 className="w-10 h-10 animate-spin text-primary" />
+            <Loader2 className="w-8 h-8 animate-spin text-primary" />
           </div>
         ) : filteredFriends.length === 0 ? (
-          <div className="text-center py-20 bg-card rounded-3xl border border-dashed flex flex-col items-center">
-            <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center text-muted-foreground mb-4">
-              <Zap className="w-8 h-8" />
+          <div className="px-6 text-center py-20 flex flex-col items-center">
+            <div className="w-16 h-16 rounded-3xl bg-muted flex items-center justify-center text-muted-foreground mb-4">
+              <MessageSquareText className="w-8 h-8" />
             </div>
-            <h3 className="text-xl font-headline font-bold">No friends yet</h3>
-            <p className="text-muted-foreground mb-6">Go live or match randomly to find your next connection.</p>
-            <Button variant="outline" onClick={() => router.push('/chat')} className="rounded-xl">
+            <h3 className="text-lg font-headline font-bold">No chats yet</h3>
+            <p className="text-sm text-muted-foreground mb-6">Find real vibes on the home page or match randomly.</p>
+            <Button variant="default" onClick={() => router.push('/chat')} className="rounded-xl gradient-bg border-none px-8">
               Start Matching
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="divide-y divide-border/50">
             {filteredFriends.map((friend) => (
-              <Card key={friend.id} className="group rounded-3xl overflow-hidden border-none shadow-xl shadow-primary/5 hover:shadow-primary/10 transition-all">
-                <CardContent className="p-6">
-                  <div className="flex items-center gap-4 mb-6">
-                    <Avatar className="w-14 h-14 border-2 border-primary/20">
-                      <AvatarImage src={friend.avatarUrl} />
-                      <AvatarFallback>{friend.name?.charAt(0)}</AvatarFallback>
-                    </Avatar>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-headline font-bold text-lg truncate">{friend.name}</h3>
-                      <div className="flex gap-2 items-center">
-                         <span className={cn(
-                          "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full",
-                          friend.gender === "Female" ? "bg-pink-500/10 text-pink-500" : "bg-blue-500/10 text-blue-500"
-                        )}>
-                          {friend.gender}
-                        </span>
-                      </div>
-                    </div>
+              <button 
+                key={friend.id} 
+                onClick={() => router.push(`/chat?uid=${friend.id}`)}
+                className="w-full flex items-center gap-4 px-6 py-4 hover:bg-muted/30 transition-colors text-left"
+              >
+                <div className="relative">
+                  <Avatar className="w-14 h-14 border-2 border-primary/10">
+                    <AvatarImage src={friend.avatarUrl} className="object-cover" />
+                    <AvatarFallback className="font-bold">{friend.name?.charAt(0)}</AvatarFallback>
+                  </Avatar>
+                  {/* Mocking online status for now */}
+                  <div className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 rounded-full border-2 border-background" />
+                </div>
+                
+                <div className="flex-1 min-w-0">
+                  <div className="flex justify-between items-start mb-1">
+                    <h3 className="font-bold text-base truncate">{friend.name}</h3>
+                    <span className="text-[10px] text-muted-foreground font-medium">
+                      {formatTime(friend.lastMessageTime)}
+                    </span>
                   </div>
-                  
-                  <div className="flex gap-2">
-                    <Button variant="secondary" className="flex-1 rounded-xl h-11" onClick={() => router.push(`/chat?uid=${friend.id}`)}>
-                      <MessageCircle className="w-4 h-4 mr-2" />
-                      Chat
-                    </Button>
-                    <Button 
-                      variant="ghost" 
-                      size="icon" 
-                      className="rounded-xl h-11 w-11 text-destructive hover:bg-destructive/10"
-                      onClick={() => removeFriend(friend.id)}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm text-muted-foreground truncate max-w-[85%]">
+                      {friend.lastMessage || "No messages yet"}
+                    </p>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground/30" />
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </button>
             ))}
           </div>
         )}

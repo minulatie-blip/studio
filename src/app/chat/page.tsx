@@ -6,10 +6,9 @@ import { Navbar } from "@/components/layout/Navbar";
 import { ChatInterface } from "@/components/chat/ChatInterface";
 import { Button } from "@/components/ui/button";
 import { useUser, useFirestore } from "@/firebase";
-import { collection, addDoc, serverTimestamp, doc, query, where, getDocs, limit, getDoc } from "firebase/firestore";
-import { generateDemoUserForMatching } from "@/ai/flows/generate-demo-user-for-matching";
+import { collection, addDoc, serverTimestamp, doc, query, where, getDocs, limit, getDoc, orderBy } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
-import { MessageCircle, Loader2, Video, Sparkles, RefreshCw } from "lucide-react";
+import { MessageCircle, Loader2, Video, Sparkles, RefreshCw, UserSearch } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
@@ -54,7 +53,6 @@ export default function ChatPage(props: {
       const partnerData = { ...userSnap.data(), id: targetUid };
 
       const sessionsRef = collection(db, "chatSessions");
-      // Use participants array for secure querying to avoid permission errors on filtering
       const q = query(
         sessionsRef,
         where("participants", "array-contains", user!.uid),
@@ -123,49 +121,47 @@ export default function ChatPage(props: {
       const currentUserData = userSnap.data();
       const targetGender = currentUserData?.gender === "Male" ? "Female" : "Male";
 
-      // 2. Query for users of the opposite gender
+      // 2. Query for real users of the opposite gender
       const usersRef = collection(db, "users");
       const q = query(
         usersRef, 
         where("gender", "==", targetGender),
-        limit(30)
+        where("isDemoUser", "==", false),
+        limit(50)
       );
       
       const querySnap = await getDocs(q);
       let partnerData: any = null;
       let partnerId: string = "";
 
-      // Filter current user out in-memory to avoid composite index error
+      // Filter current user out in-memory
       const availablePartners = querySnap.docs.filter(d => d.id !== user.uid);
 
       if (availablePartners.length > 0) {
         const randomDoc = availablePartners[Math.floor(Math.random() * availablePartners.length)];
         partnerData = randomDoc.data();
         partnerId = randomDoc.id;
+
+        const sessionRef = await addDoc(collection(db, "chatSessions"), {
+          user1Id: user.uid,
+          user2Id: partnerId,
+          participants: [user.uid, partnerId],
+          partnerInfo: partnerData,
+          startTime: serverTimestamp(),
+          isActive: true,
+          mode: autoVideo ? 'live' : 'standard'
+        });
+        
+        setPartner({ ...partnerData, id: partnerId });
+        setCurrentSessionId(sessionRef.id);
+        toast({ title: "Vibe Match!", description: `Connected with ${partnerData.username}` });
       } else {
-        // 3. Fallback to demo user if no real user matches
-        const demo = await generateDemoUserForMatching({});
-        partnerData = {
-          ...demo,
-          gender: targetGender
-        };
-        partnerId = "demo_" + Math.random().toString(36).slice(2, 9);
+        toast({ 
+          variant: "destructive", 
+          title: "No Real Vibes Found", 
+          description: "Wait for real users to come online! No demo users allowed here." 
+        });
       }
-      
-      const sessionRef = await addDoc(collection(db, "chatSessions"), {
-        user1Id: user.uid,
-        user2Id: partnerId,
-        participants: [user.uid, partnerId],
-        partnerInfo: partnerData,
-        startTime: serverTimestamp(),
-        isActive: true,
-        mode: autoVideo ? 'live' : 'standard'
-      });
-      
-      setPartner({ ...partnerData, id: partnerId });
-      setCurrentSessionId(sessionRef.id);
-      
-      toast({ title: "Vibe Match!", description: `Connected with ${partnerData.username}` });
     } catch (error: any) {
       toast({ variant: "destructive", title: "Match Error", description: error.message });
     } finally {
@@ -183,7 +179,9 @@ export default function ChatPage(props: {
       name: p.username || p.name,
       avatarUrl: p.avatarUrl,
       gender: p.gender,
-      createdAt: serverTimestamp()
+      createdAt: serverTimestamp(),
+      lastMessage: "Conversation started",
+      lastMessageTime: serverTimestamp()
     }, { merge: true });
     toast({ title: "Friend Added", description: `${p.username} is now in your circle.` });
   };
@@ -213,7 +211,7 @@ export default function ChatPage(props: {
         {isInitializing ? (
           <div className="text-center space-y-4">
             <Loader2 className="w-12 h-12 animate-spin text-primary mx-auto" />
-            <p className="text-muted-foreground font-medium">Connecting to vibe...</p>
+            <p className="text-muted-foreground font-medium">Connecting to real vibe...</p>
           </div>
         ) : !partner && !isMatching ? (
           <div className="text-center space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -225,14 +223,14 @@ export default function ChatPage(props: {
             </div>
             
             <div className="space-y-2">
-              <h1 className="text-4xl font-headline font-bold">Go Live</h1>
-              <p className="text-muted-foreground max-w-xs mx-auto">Instant video matching with the opposite gender. Ready to vibe?</p>
+              <h1 className="text-4xl font-headline font-bold">Real Live Vibe</h1>
+              <p className="text-muted-foreground max-w-xs mx-auto">Instant video matching with real people. No bots, no demos.</p>
             </div>
 
             <div className="flex flex-col gap-3">
               <Button onClick={() => handleMatch(true)} size="lg" className="w-full h-20 text-xl font-bold rounded-3xl shadow-xl shadow-primary/20 gradient-bg border-none">
                 <Sparkles className="mr-2 h-6 w-6" />
-                Start Video Match
+                Start Real Video Match
               </Button>
               <Button variant="ghost" onClick={() => handleMatch(false)} className="rounded-2xl">
                 Standard Chat Match
@@ -249,8 +247,8 @@ export default function ChatPage(props: {
                 </div>
               </div>
               <div className="space-y-2">
-                <h2 className="text-2xl font-headline font-bold animate-pulse">Finding a Match...</h2>
-                <p className="text-muted-foreground">Connecting you with a compatible vibe</p>
+                <h2 className="text-2xl font-headline font-bold animate-pulse">Searching Real Vibes...</h2>
+                <p className="text-muted-foreground">Looking for someone online now</p>
               </div>
             </div>
           </div>

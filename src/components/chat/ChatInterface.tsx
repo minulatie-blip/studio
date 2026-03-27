@@ -10,7 +10,7 @@ import { collection, serverTimestamp, query, orderBy, limit, doc } from "firebas
 import { Send, LogOut, Loader2, UserPlus, Video, Phone, Mic, MicOff, VideoOff, X, PhoneIncoming, FastForward, AlertCircle, Camera } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
+import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 
 interface ChatInterfaceProps {
@@ -127,11 +127,12 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
   const handleSendMessage = async () => {
     if (!inputText.trim() || !user || !db || !sessionId || !canMessage) return;
 
+    const content = inputText.trim();
     const messageData = {
       id: Math.random().toString(36).slice(2),
       chatSessionId: sessionId,
       senderId: user.uid,
-      content: inputText,
+      content: content,
       timestamp: serverTimestamp(),
       type: "text",
       isRead: false,
@@ -140,20 +141,21 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
     };
 
     addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), messageData);
-    setInputText("");
+    
+    // Update friendship last message for list view (WhatsApp style)
+    const friendshipRef = doc(db, "users", user.uid, "friendships", partner.id);
+    setDocumentNonBlocking(friendshipRef, {
+      lastMessage: content,
+      lastMessageTime: serverTimestamp(),
+      id: partner.id,
+      userId: user.uid,
+      friendId: partner.id,
+      name: partner.username || partner.name,
+      avatarUrl: partner.avatarUrl,
+      gender: partner.gender
+    }, { merge: true });
 
-    // Simple auto-reply from demo users
-    if (partner.id.startsWith("demo_")) {
-      setTimeout(() => {
-        addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), {
-          ...messageData,
-          id: Math.random().toString(36).slice(2),
-          senderId: partner.id,
-          content: "Hey there! I'm vibing with this session. Ready for more?",
-          timestamp: serverTimestamp()
-        });
-      }, 1500);
-    }
+    setInputText("");
   };
 
   const startCall = (type: "audio" | "video") => {
@@ -174,15 +176,15 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
           <div className="relative mb-8 text-center">
             <div className="relative inline-block">
               <Avatar className="w-24 h-24 border-4 border-primary shadow-xl">
-                <AvatarImage src={partner.avatarUrl} />
+                <AvatarImage src={partner.avatarUrl} className="object-cover" />
                 <AvatarFallback>{partner.username?.charAt(0)}</AvatarFallback>
               </Avatar>
               <div className="absolute -bottom-2 -right-2 w-8 h-8 bg-green-500 rounded-full flex items-center justify-center border-2 border-background">
-                <Video className="w-4 h-4 text-white" />
+                {callType === 'video' ? <Video className="w-4 h-4 text-white" /> : <Phone className="w-4 h-4 text-white" />}
               </div>
             </div>
             <h2 className="text-2xl font-headline font-bold mt-4">{partner.username}</h2>
-            <p className="text-muted-foreground animate-pulse">Live with {currentUserProfile?.username}</p>
+            <p className="text-muted-foreground animate-pulse">In a real {callType} call...</p>
           </div>
 
           <div className="w-full max-w-sm aspect-video bg-zinc-900 rounded-2xl overflow-hidden mb-8 border-2 border-primary/20 relative shadow-2xl">
@@ -236,28 +238,31 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
       <header className="p-4 bg-muted/50 border-b flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Avatar className="w-10 h-10 border-2 border-primary/20">
-            <AvatarImage src={partner.avatarUrl} />
+            <AvatarImage src={partner.avatarUrl} className="object-cover" />
             <AvatarFallback>{partner.username?.charAt(0)}</AvatarFallback>
           </Avatar>
           <div>
             <h3 className="font-headline font-bold text-sm leading-none mb-1">{partner.username}</h3>
-            <p className="text-[10px] text-muted-foreground font-medium uppercase">{partner.gender}</p>
+            <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-tighter">{partner.gender} • Online</p>
           </div>
         </div>
         
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={() => startCall("video")}>
+          <Button variant="ghost" size="icon" className="rounded-full text-primary hover:bg-primary/10" onClick={() => startCall("video")}>
             <Video className="w-4 h-4" />
           </Button>
-          <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={() => onAddFriend(partner)}>
+          <Button variant="ghost" size="icon" className="rounded-full text-primary hover:bg-primary/10" onClick={() => startCall("audio")}>
+            <Phone className="w-4 h-4" />
+          </Button>
+          <Button variant="ghost" size="icon" className="rounded-full text-primary hover:bg-primary/10" onClick={() => onAddFriend(partner)}>
             <UserPlus className="w-4 h-4" />
           </Button>
           {onNextMatch && (
-            <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={onNextMatch}>
+            <Button variant="ghost" size="icon" className="rounded-full text-primary hover:bg-primary/10" onClick={onNextMatch}>
               <FastForward className="w-4 h-4" />
             </Button>
           )}
-          <Button variant="ghost" size="icon" className="rounded-full text-destructive" onClick={onEndChat}>
+          <Button variant="ghost" size="icon" className="rounded-full text-destructive hover:bg-destructive/10" onClick={onEndChat}>
             <LogOut className="w-4 h-4" />
           </Button>
         </div>
