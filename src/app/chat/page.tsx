@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, use, useEffect } from "react";
@@ -6,10 +5,10 @@ import { Navbar } from "@/components/layout/Navbar";
 import { ChatInterface } from "@/components/chat/ChatInterface";
 import { Button } from "@/components/ui/button";
 import { useUser, useFirestore } from "@/firebase";
-import { collection, addDoc, serverTimestamp, doc, query, where, getDocs, limit, getDoc, orderBy } from "firebase/firestore";
+import { collection, addDoc, serverTimestamp, doc, query, where, getDocs, limit, getDoc } from "firebase/firestore";
 import { generateDemoUserForMatching } from "@/ai/flows/generate-demo-user-for-matching";
 import { useToast } from "@/hooks/use-toast";
-import { MessageCircle, RefreshCw, Zap, Sparkles, Loader2, Video } from "lucide-react";
+import { MessageCircle, Loader2, Video, Sparkles, RefreshCw } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
@@ -54,9 +53,10 @@ export default function ChatPage(props: {
       const partnerData = { ...userSnap.data(), id: targetUid };
 
       const sessionsRef = collection(db, "chatSessions");
+      // Use participants array for secure querying to avoid permission errors on filtering
       const q = query(
         sessionsRef,
-        where("user1Id", "in", [user!.uid, targetUid]),
+        where("participants", "array-contains", user!.uid),
         where("isActive", "==", true),
         limit(20)
       );
@@ -66,8 +66,7 @@ export default function ChatPage(props: {
       
       const existing = sessionSnap.docs.find(d => {
         const data = d.data();
-        return (data.user1Id === user!.uid && data.user2Id === targetUid) ||
-               (data.user1Id === targetUid && data.user2Id === user!.uid);
+        return (data.user1Id === targetUid || data.user2Id === targetUid);
       });
 
       if (existing) {
@@ -76,6 +75,7 @@ export default function ChatPage(props: {
         const newSession = await addDoc(collection(db, "chatSessions"), {
           user1Id: user!.uid,
           user2Id: targetUid,
+          participants: [user!.uid, targetUid],
           partnerInfo: {
             username: partnerData.username,
             avatarUrl: partnerData.avatarUrl,
@@ -123,7 +123,6 @@ export default function ChatPage(props: {
       const targetGender = currentUserData?.gender === "Male" ? "Female" : "Male";
 
       // 2. Query for users of the opposite gender
-      // Removed the inequality filter on 'id' to avoid index requirements
       const usersRef = collection(db, "users");
       const q = query(
         usersRef, 
@@ -139,7 +138,6 @@ export default function ChatPage(props: {
       const availablePartners = querySnap.docs.filter(d => d.id !== user.uid);
 
       if (availablePartners.length > 0) {
-        // Pick a random real user from the results
         const randomDoc = availablePartners[Math.floor(Math.random() * availablePartners.length)];
         partnerData = randomDoc.data();
         partnerId = randomDoc.id;
@@ -156,6 +154,7 @@ export default function ChatPage(props: {
       const sessionRef = await addDoc(collection(db, "chatSessions"), {
         user1Id: user.uid,
         user2Id: partnerId,
+        participants: [user.uid, partnerId],
         partnerInfo: partnerData,
         startTime: serverTimestamp(),
         isActive: true,

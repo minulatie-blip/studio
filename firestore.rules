@@ -2,16 +2,13 @@
  * VibeConnect Security Rules
  *
  * Core Philosophy:
- * This ruleset implements a robust, multi-layered authorization model designed for a social 
- * messaging platform. It prioritizes "Authorization Independence" by leveraging denormalized 
- * user IDs within shared documents (ChatSessions and Messages) to avoid expensive cross-document 
- * lookups (get() calls). Access is strictly partitioned between public profile discovery and 
- * private communication channels.
+ * This ruleset implements a robust, multi-layered authorization model.
+ * It prioritizes "Authorization Independence" by leveraging denormalized 
+ * user IDs within shared documents to avoid expensive cross-document lookups.
  *
  * Data Structure:
- * - /users/{userId}: Root user profiles, indexed by Firebase Auth UID.
- * - /users/{userId}/friendships/{friendId}: Private, user-specific subcollections for social connections.
- * - /chatSessions/{chatSessionId}: Shared top-level documents representing 1:1 interactions.
+ * - /users/{userId}: Root user profiles.
+ * - /chatSessions/{chatSessionId}: Shared chat sessions.
  * - /chatSessions/{chatSessionId}/messages/{messageId}: Nested message subcollections.
  */
 
@@ -29,16 +26,26 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isExistingOwner(userId) {
-      return resource != null && isOwner(userId);
-    }
-
     function isChatParticipant(data) {
-      return isSignedIn() && (request.auth.uid == data.user1Id || request.auth.uid == data.user2Id);
+      return isSignedIn() && (
+        request.auth.uid == data.user1Id || 
+        request.auth.uid == data.user2Id ||
+        (data.participants != null && request.auth.uid in data.participants)
+      );
     }
 
-    function isMessageParticipant(data) {
-      return isSignedIn() && (request.auth.uid == data.chatSessionUser1Id || request.auth.uid == data.chatSessionUser2Id);
+    function isMessageParticipant(data, sessionId) {
+      // Primary check: Denormalized fields on the message document
+      let denormalized = isSignedIn() && (
+        request.auth.uid == data.chatSessionUser1Id || 
+        request.auth.uid == data.chatSessionUser2Id
+      );
+      
+      // Fallback check: Check the parent session document if fields are missing
+      // This is helpful for listing collections where some documents might be older or incomplete
+      return denormalized || (isSignedIn() && exists(/databases/$(database)/documents/chatSessions/$(sessionId)) && 
+        (request.auth.uid == get(/databases/$(database)/documents/chatSessions/$(sessionId)).data.user1Id || 
+         request.auth.uid == get(/databases/$(database)/documents/chatSessions/$(sessionId)).data.user2Id));
     }
 
     // --- COLLECTION RULES ---
@@ -46,13 +53,11 @@ service cloud.firestore {
     match /users/{userId} {
       allow get, list: if isSignedIn();
       allow create: if isOwner(userId) && request.resource.data.id == userId;
-      allow update: if isExistingOwner(userId);
-      allow delete: if isExistingOwner(userId);
+      allow update: if isOwner(userId) && request.resource.data.id == userId;
+      allow delete: if isOwner(userId);
 
       match /friendships/{friendId} {
-        // Enforce that only the parent user can manage their own friend list
         allow get, list: if isOwner(userId);
-        // Ensure the payload userId matches the path userId for relational integrity
         allow create: if isOwner(userId) && request.resource.data.userId == userId;
         allow update: if isOwner(userId) && request.resource.data.userId == userId;
         allow delete: if isOwner(userId);
@@ -62,15 +67,15 @@ service cloud.firestore {
     match /chatSessions/{chatSessionId} {
       allow get, list: if isChatParticipant(resource.data);
       allow create: if isChatParticipant(request.resource.data);
-      allow update: if resource != null && isChatParticipant(resource.data);
-      allow delete: if resource != null && isChatParticipant(resource.data);
+      allow update: if isChatParticipant(resource.data);
+      allow delete: if isChatParticipant(resource.data);
 
       match /messages/{messageId} {
-        allow get, list: if isMessageParticipant(resource.data);
-        // Note: senderId check is relaxed for this prototype to allow simulating responses from the same client.
-        allow create: if isMessageParticipant(request.resource.data);
-        allow update: if resource != null && isMessageParticipant(resource.data);
-        allow delete: if resource != null && isMessageParticipant(resource.data);
+        // Use sessionId from the path to verify participant status if denormalization is missing
+        allow get, list: if isMessageParticipant(resource.data, chatSessionId);
+        allow create: if isMessageParticipant(request.resource.data, chatSessionId);
+        allow update: if isMessageParticipant(resource.data, chatSessionId);
+        allow delete: if isMessageParticipant(resource.data, chatSessionId);
       }
     }
   }
