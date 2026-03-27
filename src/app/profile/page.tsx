@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, use, useRef } from "react";
@@ -15,6 +16,7 @@ import { Edit2, Save, LogOut, RefreshCw, User, Mail, Lock, Phone, Upload, Image 
 import { generateUserProfileAvatar } from "@/ai/flows/generate-user-profile-avatar";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { setDocumentNonBlocking, updateDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
 type Gender = "Male" | "Female" | "Other";
 
@@ -63,41 +65,44 @@ export default function ProfilePage(props: {
   const compressImage = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.readAsDataURL(file);
       reader.onload = (event) => {
         const img = new Image();
-        img.src = event.target?.result as string;
         img.onload = () => {
           const canvas = document.createElement("canvas");
-          const MAX_WIDTH = 200;
-          const MAX_HEIGHT = 200;
+          const MAX_SIZE = 150; // Optimized for low load as requested
           let width = img.width;
           let height = img.height;
 
           if (width > height) {
-            if (width > MAX_WIDTH) {
-              height *= MAX_WIDTH / width;
-              width = MAX_WIDTH;
+            if (width > MAX_SIZE) {
+              height *= MAX_SIZE / width;
+              width = MAX_SIZE;
             }
           } else {
-            if (height > MAX_HEIGHT) {
-              width *= MAX_HEIGHT / height;
-              height = MAX_HEIGHT;
+            if (height > MAX_SIZE) {
+              width *= MAX_SIZE / height;
+              height = MAX_SIZE;
             }
           }
 
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext("2d");
-          ctx?.drawImage(img, 0, 0, width, height);
+          if (!ctx) {
+            reject(new Error("Failed to get canvas context"));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
           
-          // Using low quality JPEG to save space/bandwidth
-          const dataUrl = canvas.toDataURL("image/jpeg", 0.5);
+          // Using low quality JPEG to save space/bandwidth per user request
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.4);
           resolve(dataUrl);
         };
-        img.onerror = (err) => reject(err);
+        img.onerror = () => reject(new Error("Failed to load image for processing"));
+        img.src = event.target?.result as string;
       };
-      reader.onerror = (err) => reject(err);
+      reader.onerror = () => reject(new Error("Failed to read file"));
+      reader.readAsDataURL(file);
     });
   };
 
@@ -108,11 +113,15 @@ export default function ProfilePage(props: {
     setIsLoading(true);
     try {
       const lowQualityDataUrl = await compressImage(file);
-      await updateDoc(doc(db, "users", user.uid), {
+      const userRef = doc(db, "users", user.uid);
+      
+      // Use non-blocking set with merge to ensure doc exists and update local state instantly
+      setDocumentNonBlocking(userRef, {
         avatarUrl: lowQualityDataUrl,
         updatedAt: serverTimestamp(),
-      });
-      setProfile({ ...profile, avatarUrl: lowQualityDataUrl });
+      }, { merge: true });
+
+      setProfile((prev: any) => ({ ...prev, avatarUrl: lowQualityDataUrl }));
       toast({ title: "Photo Uploaded", description: "Low-quality version saved to save load." });
     } catch (error: any) {
       toast({ variant: "destructive", title: "Upload Error", description: "Failed to process image." });
@@ -168,8 +177,11 @@ export default function ProfilePage(props: {
         phoneNumber: editPhone,
         updatedAt: serverTimestamp(),
       };
-      await updateDoc(docRef, updates);
-      setProfile({ ...profile, ...updates });
+      
+      // Use non-blocking update
+      updateDocumentNonBlocking(docRef, updates);
+      
+      setProfile((prev: any) => ({ ...prev, ...updates }));
       setIsEditing(false);
       toast({ title: "Profile Updated" });
     } catch (error: any) {
@@ -187,11 +199,14 @@ export default function ProfilePage(props: {
         username: profile.username, 
         gender: profile.gender 
       });
-      await updateDoc(doc(db, "users", user.uid), { 
+      
+      const userRef = doc(db, "users", user.uid);
+      updateDocumentNonBlocking(userRef, { 
         avatarUrl: avatarResult.avatarDataUri,
         updatedAt: serverTimestamp()
       });
-      setProfile({ ...profile, avatarUrl: avatarResult.avatarDataUri });
+      
+      setProfile((prev: any) => ({ ...prev, avatarUrl: avatarResult.avatarDataUri }));
       toast({ title: "Avatar Refreshed" });
     } catch (error: any) {
       toast({ variant: "destructive", title: "Avatar Error", description: "Failed to generate new avatar." });
