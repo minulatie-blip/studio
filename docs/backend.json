@@ -1,0 +1,262 @@
+{
+  "entities": {
+    "UserProfile": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "UserProfile",
+      "type": "object",
+      "description": "Represents a user's profile information within the VibeConnect application, including personal details, online status, and avatar.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the UserProfile entity."
+        },
+        "username": {
+          "type": "string",
+          "description": "The display name chosen by the user, which can be automatically generated."
+        },
+        "gender": {
+          "type": "string",
+          "description": "The user's declared gender (e.g., 'Male', 'Female'). Used for smart matching."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "URL to the user's profile picture, which can be uploaded by the user or auto-generated (e.g., AI-generated for female demo users).",
+          "format": "uri"
+        },
+        "isOnline": {
+          "type": "boolean",
+          "description": "Indicates whether the user is currently online and available for chat."
+        },
+        "isDemoUser": {
+          "type": "boolean",
+          "description": "Flag indicating if this user is an AI-generated demo account, used for matching when real users are scarce."
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the user profile was created.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp when the user profile was last updated.",
+          "format": "date-time"
+        },
+        "phoneNumber": {
+          "type": "string",
+          "description": "Optional phone number for the user."
+        }
+      },
+      "required": [
+        "id",
+        "username",
+        "gender",
+        "avatarUrl",
+        "isOnline",
+        "isDemoUser",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatSession": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ChatSession",
+      "type": "object",
+      "description": "Represents an active or historical one-on-one chat session between two users.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the ChatSession entity."
+        },
+        "user1Id": {
+          "type": "string",
+          "description": "Reference to the UserProfile of the first participant in the chat. (Relationship: UserProfile 1:N ChatSession)"
+        },
+        "user2Id": {
+          "type": "string",
+          "description": "Reference to the UserProfile of the second participant in the chat. (Relationship: UserProfile 1:N ChatSession)"
+        },
+        "startTime": {
+          "type": "string",
+          "description": "Timestamp when the chat session started.",
+          "format": "date-time"
+        },
+        "endTime": {
+          "type": "string",
+          "description": "Timestamp when the chat session ended. This field is null if the chat is still active.",
+          "format": "date-time"
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Indicates if the chat session is currently active or has been concluded."
+        }
+      },
+      "required": [
+        "id",
+        "user1Id",
+        "user2Id",
+        "startTime",
+        "isActive"
+      ]
+    },
+    "Message": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Message",
+      "type": "object",
+      "description": "Represents a single message sent within a chat session.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Message entity."
+        },
+        "chatSessionId": {
+          "type": "string",
+          "description": "Reference to the ChatSession this message belongs to. (Relationship: ChatSession 1:N Message)"
+        },
+        "senderId": {
+          "type": "string",
+          "description": "Reference to the UserProfile who sent this message. (Relationship: UserProfile 1:N Message)"
+        },
+        "content": {
+          "type": "string",
+          "description": "The text content of the message, including emoji support."
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "Timestamp when the message was sent.",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "description": "The type of message (e.g., 'text', 'emoji', 'image', 'voice')."
+        },
+        "isRead": {
+          "type": "boolean",
+          "description": "Indicates if the message has been read by the recipient."
+        }
+      },
+      "required": [
+        "id",
+        "chatSessionId",
+        "senderId",
+        "content",
+        "timestamp",
+        "type",
+        "isRead"
+      ]
+    },
+    "Friendship": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Friendship",
+      "type": "object",
+      "description": "Represents a confirmed friendship connection between two users.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Friendship entity."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to the UserProfile of the first user in the friendship pair. (Relationship: UserProfile N:N Friendship)"
+        },
+        "friendId": {
+          "type": "string",
+          "description": "Reference to the UserProfile of the second user in the friendship pair. (Relationship: UserProfile N:N Friendship)"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp when the friendship was established.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "friendId",
+        "createdAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "UserProfile",
+          "schema": {
+            "$ref": "#/backend/entities/UserProfile"
+          },
+          "description": "Stores individual user profiles. The document ID (`userId`) is the user's Firebase Authentication UID. Access is restricted to the owning user for writes. Includes personal details like username, gender, avatarUrl, online status, and phone number.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier for the user, matching their Firebase Authentication UID."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/chatSessions/{chatSessionId}",
+        "definition": {
+          "entityName": "ChatSession",
+          "schema": {
+            "$ref": "#/backend/entities/ChatSession"
+          },
+          "description": "Top-level collection for one-on-one chat sessions between two users. Documents include denormalized 'user1Id' and 'user2Id' for authorization independence, allowing direct rule checks without 'get()' operations. Supports listing chat sessions where the current user is a participant.",
+          "params": [
+            {
+              "name": "chatSessionId",
+              "description": "The unique identifier for a specific chat session."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/chatSessions/{chatSessionId}/messages/{messageId}",
+        "definition": {
+          "entityName": "Message",
+          "schema": {
+            "$ref": "#/backend/entities/Message"
+          },
+          "description": "Stores individual messages within a specific chat session. Documents will denormalize 'chatSessionUser1Id' and 'chatSessionUser2Id' from the parent chat session to ensure authorization independence and allow atomic message writes without 'get()' calls in security rules. Includes 'senderId', 'content', 'timestamp', and 'type'.",
+          "params": [
+            {
+              "name": "chatSessionId",
+              "description": "The unique identifier of the parent chat session."
+            },
+            {
+              "name": "messageId",
+              "description": "The unique identifier for a specific message within the chat session."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/users/{userId}/friendships/{friendId}",
+        "definition": {
+          "entityName": "Friendship",
+          "schema": {
+            "$ref": "#/backend/entities/Friendship"
+          },
+          "description": "Stores a list of friends for a specific user, acting as a denormalized friendship entry. The subcollection is path-based owned by '{userId}'. The document ID is the 'friendId'. Each document will confirm the 'friendId' and 'createdAt' for authorization independence.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user whose friend list is being accessed."
+            },
+            {
+              "name": "friendId",
+              "description": "The unique identifier of the friend user, serving as the document ID."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore data structure for VibeConnect is designed with strong emphasis on Authorization Independence, Structural Segregation, and clear Access Modeling to ensure security, scalability, and debuggability. \n\n1.  **User Profiles (`/users/{userId}`):** User profiles are stored in a top-level collection, with the document ID (`{userId}`) directly corresponding to the Firebase Authentication UID. This structure provides explicit path-based ownership, making security rules for `UserProfile` simple (e.g., `request.auth.uid == userId` for writes). For listing profiles (e.g., for smart matching), specific fields can be made readable to all authenticated users, while sensitive fields remain protected. This collection also accommodates flags like `isDemoUser` and essential profile data like `username`, `gender`, `avatarUrl`, and `phoneNumber` which are directly addressable by the authenticated user.\n\n2.  **Chat Sessions (`/chatSessions/{chatSessionId}`):** Chat sessions are stored in a top-level collection. Each `ChatSession` document explicitly includes `user1Id` and `user2Id`. This is crucial for **Authorization Independence** because it allows security rules to authorize access to a chat session by checking if `request.auth.uid` matches either `user1Id` or `user2Id` *without* needing to perform a `get()` operation on a parent document. This enables atomic operations and simplifies rule debugging. For **QAPs**, users can efficiently query their active or past chat sessions by performing a `list` operation with a `where` clause on `user1Id` or `user2Id` matching their `request.auth.uid`. Firebase indexes will be necessary to support these queries efficiently.\n\n3.  **Messages (`/chatSessions/{chatSessionId}/messages/{messageId}`):** Messages are stored as a subcollection under their respective `ChatSession`. To maintain **Authorization Independence** and prevent costly `get()` calls in security rules, each `Message` document will **denormalize** the `user1Id` and `user2Id` from its parent `ChatSession` (e.g., as `chatSessionUser1Id` and `chatSessionUser2Id`). This allows message-level rules to directly verify if `request.auth.uid` is a participant in the chat session without needing to read the parent `ChatSession` document. The `senderId` is also part of the `Message` schema, further clarifying intent. For **QAPs**, users can `list` messages within a specific chat session efficiently if they are authorized participants, leveraging the denormalized participant IDs in rules.\n\n4.  **Friendships (`/users/{userId}/friendships/{friendId}`):** Friendships are implemented as subcollections under each user's profile. This means that if User A is friends with User B, there will be a document in `/users/A/friendships/B` and another in `/users/B/friendships/A`. This **denormalized** approach provides efficient **QAPs** by allowing a user to easily `list` all their friends by querying their specific `/users/{userId}/friendships` subcollection. The `friendId` is used as the document ID for simplicity, and the document contains the necessary `friendId` and `createdAt` fields. Authorization is straightforward: `request.auth.uid == userId` for accessing one's own friendship list."
+  }
+}

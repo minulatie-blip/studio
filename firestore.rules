@@ -1,0 +1,128 @@
+/**
+ * VibeConnect Security Rules
+ *
+ * Core Philosophy:
+ * This ruleset implements a robust, multi-layered authorization model designed for a social 
+ * messaging platform. It prioritizes "Authorization Independence" by leveraging denormalized 
+ * user IDs within shared documents (ChatSessions and Messages) to avoid expensive cross-document 
+ * lookups (get() calls). Access is strictly partitioned between public profile discovery and 
+ * private communication channels.
+ *
+ * Data Structure:
+ * - /users/{userId}: Root user profiles, indexed by Firebase Auth UID.
+ * - /users/{userId}/friendships/{friendId}: Private, user-specific subcollections for social connections.
+ * - /chatSessions/{chatSessionId}: Shared top-level documents representing 1:1 interactions.
+ * - /chatSessions/{chatSessionId}/messages/{messageId}: Nested message subcollections.
+ *
+ * Key Security Decisions:
+ * 1. Profile Discovery: User profiles are listable/readable by any authenticated user to facilitate 
+ *    finding friends and matching, but writes are strictly restricted to the account owner.
+ * 2. Denormalized Chat Auth: ChatSession documents contain 'user1Id' and 'user2Id'. Message 
+ *    documents denormalize these further as 'chatSessionUser1Id' and 'chatSessionUser2Id'. This 
+ *    ensures that access to any message is verifiable using only the data within that specific 
+ *    message document.
+ * 3. Relational Integrity: On creation, we enforce that the 'id' fields and 'owner' fields 
+ *    within the data payloads match the authenticated user and the document path.
+ * 4. Structural Segregation: Friendships are stored in user-owned subcollections, ensuring 
+ *    one user cannot list or modify another user's friend list.
+ */
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- GLOBAL HELPER FUNCTIONS ---
+
+    /** Checks if the request is from a signed-in user. */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /** Checks if the authenticated user's UID matches the provided ID. */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /** Checks if the authenticated user's UID matches the provided ID and the document exists. */
+    function isExistingOwner(userId) {
+      return resource != null && isOwner(userId);
+    }
+
+    /** 
+     * Checks if the user is one of the two participants in a chat session.
+     * Used for /chatSessions rules.
+     */
+    function isChatParticipant(data) {
+      return isSignedIn() && (request.auth.uid == data.user1Id || request.auth.uid == data.user2Id);
+    }
+
+    /** 
+     * Checks if the user is one of the two participants in the parent chat session.
+     * Uses denormalized fields on the message document.
+     */
+    function isMessageParticipant(data) {
+      return isSignedIn() && (request.auth.uid == data.chatSessionUser1Id || request.auth.uid == data.chatSessionUser2Id);
+    }
+
+    // --- COLLECTION RULES ---
+
+    /**
+     * @description Rules for user profile documents. Allows discovery by others, but management only by the owner.
+     * @path /users/{userId}
+     * @allow (get, list) if the user is signed in.
+     * @allow (create) if the user's UID matches the path userId and the data 'id' field.
+     * @deny (write) if the user attempts to modify a profile they do not own.
+     * @principle Ownership and Self-Creation.
+     */
+    match /users/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isOwner(userId) && request.resource.data.id == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
+      allow delete: if isExistingOwner(userId);
+
+      /**
+       * @description Private subcollection for user friendships.
+       * @path /users/{userId}/friendships/{friendId}
+       * @allow (all) only if the authenticated user is the parent {userId}.
+       * @deny (all) for any other user attempting to view or modify this list.
+       * @principle Restricts access to a user's own data tree.
+       */
+      match /friendships/{friendId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && request.resource.data.userId == userId;
+        allow update: if isExistingOwner(userId) && request.resource.data.userId == resource.data.userId;
+        allow delete: if isExistingOwner(userId);
+      }
+    }
+
+    /**
+     * @description Rules for shared 1:1 chat sessions. Access is granted if the user is one of the two participants.
+     * @path /chatSessions/{chatSessionId}
+     * @allow (get, list) if the user's UID is found in the 'user1Id' or 'user2Id' fields.
+     * @allow (create) if the user is one of the participants being declared in the session.
+     * @deny (read/write) for any user not participating in the session.
+     * @principle Shared Access (Closed Collaborators) via denormalized fields.
+     */
+    match /chatSessions/{chatSessionId} {
+      allow get, list: if isChatParticipant(resource.data);
+      allow create: if isChatParticipant(request.resource.data);
+      allow update: if resource != null && isChatParticipant(resource.data);
+      allow delete: if resource != null && isChatParticipant(resource.data);
+
+      /**
+       * @description Rules for messages within a chat. Uses denormalized chat participant IDs for efficiency.
+       * @path /chatSessions/{chatSessionId}/messages/{messageId}
+       * @allow (get, list) if the user was a participant in the parent session.
+       * @allow (create) if the user is the sender AND a participant in the session.
+       * @deny (create) if the senderId does not match the authenticated user.
+       * @principle Authorization Independence and Relational Integrity.
+       */
+      match /messages/{messageId} {
+        allow get, list: if isMessageParticipant(resource.data);
+        allow create: if isMessageParticipant(request.resource.data) && request.resource.data.senderId == request.auth.uid;
+        allow update: if resource != null && isMessageParticipant(resource.data) && resource.data.senderId == request.auth.uid;
+        allow delete: if resource != null && isMessageParticipant(resource.data) && resource.data.senderId == request.auth.uid;
+      }
+    }
+  }
+}
