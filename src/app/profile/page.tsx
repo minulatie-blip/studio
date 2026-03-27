@@ -4,7 +4,7 @@
 import { useState, useEffect, use, useRef } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { useUser, useFirestore, useAuth } from "@/firebase";
-import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,7 @@ import { Edit2, Save, LogOut, RefreshCw, User, Mail, Lock, Phone, Upload, Image 
 import { generateUserProfileAvatar } from "@/ai/flows/generate-user-profile-avatar";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { setDocumentNonBlocking, updateDocumentNonBlocking } from "@/firebase/non-blocking-updates";
+import { setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
 type Gender = "Male" | "Female" | "Other";
 
@@ -69,7 +69,7 @@ export default function ProfilePage(props: {
         const img = new Image();
         img.onload = () => {
           const canvas = document.createElement("canvas");
-          const MAX_SIZE = 150; // Optimized for low load as requested
+          const MAX_SIZE = 150; // Optimized for low load
           let width = img.width;
           let height = img.height;
 
@@ -94,7 +94,6 @@ export default function ProfilePage(props: {
           }
           ctx.drawImage(img, 0, 0, width, height);
           
-          // Using low quality JPEG to save space/bandwidth per user request
           const dataUrl = canvas.toDataURL("image/jpeg", 0.4);
           resolve(dataUrl);
         };
@@ -115,8 +114,9 @@ export default function ProfilePage(props: {
       const lowQualityDataUrl = await compressImage(file);
       const userRef = doc(db, "users", user.uid);
       
-      // Use non-blocking set with merge to ensure doc exists and update local state instantly
+      // Fixed: Include 'id' field required by security rules during potential 'create' on setDoc
       setDocumentNonBlocking(userRef, {
+        id: user.uid,
         avatarUrl: lowQualityDataUrl,
         updatedAt: serverTimestamp(),
       }, { merge: true });
@@ -172,14 +172,15 @@ export default function ProfilePage(props: {
     try {
       const docRef = doc(db, "users", user.uid);
       const updates = {
+        id: user.uid, // Mandatory for security rules
         username: editName,
         gender: editGender,
         phoneNumber: editPhone,
         updatedAt: serverTimestamp(),
       };
       
-      // Use non-blocking update
-      updateDocumentNonBlocking(docRef, updates);
+      // Using setDocumentNonBlocking with merge: true is safer for "upsert"
+      setDocumentNonBlocking(docRef, updates, { merge: true });
       
       setProfile((prev: any) => ({ ...prev, ...updates }));
       setIsEditing(false);
@@ -201,10 +202,12 @@ export default function ProfilePage(props: {
       });
       
       const userRef = doc(db, "users", user.uid);
-      updateDocumentNonBlocking(userRef, { 
+      // Using setDocumentNonBlocking with merge: true is safer for "upsert"
+      setDocumentNonBlocking(userRef, { 
+        id: user.uid, // Mandatory for security rules
         avatarUrl: avatarResult.avatarDataUri,
         updatedAt: serverTimestamp()
-      });
+      }, { merge: true });
       
       setProfile((prev: any) => ({ ...prev, avatarUrl: avatarResult.avatarDataUri }));
       toast({ title: "Avatar Refreshed" });
