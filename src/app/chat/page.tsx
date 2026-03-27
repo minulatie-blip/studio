@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, use, useEffect } from "react";
@@ -6,9 +5,9 @@ import { Navbar } from "@/components/layout/Navbar";
 import { ChatInterface } from "@/components/chat/ChatInterface";
 import { Button } from "@/components/ui/button";
 import { useUser, useFirestore } from "@/firebase";
-import { collection, addDoc, serverTimestamp, doc, query, where, getDocs, limit, getDoc, orderBy } from "firebase/firestore";
+import { collection, addDoc, serverTimestamp, doc, query, where, getDocs, limit, getDoc } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
-import { MessageCircle, Loader2, Video, Sparkles, RefreshCw, UserSearch } from "lucide-react";
+import { MessageCircle, Loader2, Video, Sparkles, RefreshCw, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
@@ -27,17 +26,33 @@ export default function ChatPage(props: {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [isMatching, setIsMatching] = useState(false);
   const [isInitializing, setIsInitializing] = useState(false);
+  const [currentUserProfile, setCurrentUserProfile] = useState<any>(null);
   const { toast } = useToast();
   const router = useRouter();
 
-  // Handle direct navigation or "Live" mode initialization
   useEffect(() => {
-    if (targetUid && user && db && !partner && !isMatching) {
+    async function fetchMe() {
+      if (user && db) {
+        const snap = await getDoc(doc(db, "users", user.uid));
+        if (snap.exists()) {
+          const data = snap.data();
+          setCurrentUserProfile(data);
+          if (data.isBlocked) {
+            router.replace("/profile");
+          }
+        }
+      }
+    }
+    fetchMe();
+  }, [user, db]);
+
+  useEffect(() => {
+    if (targetUid && user && db && !partner && !isMatching && currentUserProfile) {
       initializeDirectChat(targetUid, initialMsg);
-    } else if (mode === 'live' && user && db && !partner && !isMatching) {
+    } else if (mode === 'live' && user && db && !partner && !isMatching && currentUserProfile) {
       handleMatch(true);
     }
-  }, [targetUid, initialMsg, mode, user, db, partner, isMatching]);
+  }, [targetUid, initialMsg, mode, user, db, partner, isMatching, currentUserProfile]);
 
   const initializeDirectChat = async (uid: string, msg?: string) => {
     setIsInitializing(true);
@@ -100,22 +115,20 @@ export default function ChatPage(props: {
       setPartner(partnerData);
       setCurrentSessionId(sessionId);
     } catch (error: any) {
-      toast({ variant: "destructive", title: "Connection Error", description: error.message });
+      toast({ variant: "destructive", title: "Connection Error" });
     } finally {
       setIsInitializing(false);
     }
   };
 
   const handleMatch = async (autoVideo = false) => {
-    if (!user || !db) return;
+    if (!user || !db || !currentUserProfile) return;
     setIsMatching(true);
     setPartner(null);
     setCurrentSessionId(null);
     
     try {
-      const userSnap = await getDoc(doc(db, "users", user.uid));
-      const currentUserData = userSnap.data();
-      const targetGender = currentUserData?.gender === "Male" ? "Female" : "Male";
+      const targetGender = currentUserProfile.gender === "Male" ? "Female" : "Male";
 
       const usersRef = collection(db, "users");
       const q = query(
@@ -152,12 +165,12 @@ export default function ChatPage(props: {
       } else {
         toast({ 
           variant: "destructive", 
-          title: "No Real Vibes Found", 
-          description: "Wait for real users to come online! No demo users allowed here." 
+          title: "Waiting for Vibes", 
+          description: `Looking for ${targetGender} vibes... No real users online right now.` 
         });
       }
     } catch (error: any) {
-      toast({ variant: "destructive", title: "Match Error", description: error.message });
+      toast({ variant: "destructive", title: "Match Error" });
     } finally {
       setIsMatching(false);
     }
@@ -177,7 +190,7 @@ export default function ChatPage(props: {
       lastMessage: "Conversation started",
       lastMessageTime: serverTimestamp()
     }, { merge: true });
-    toast({ title: "Friend Added", description: `${p.username} is now in your circle.` });
+    toast({ title: "Friend Added" });
   };
 
   if (isUserLoading) return null;
@@ -190,10 +203,20 @@ export default function ChatPage(props: {
           <MessageCircle className="w-10 h-10" />
         </div>
         <h2 className="text-3xl font-headline font-bold mb-4">Auth Required</h2>
-        <p className="text-muted-foreground mb-8 max-w-sm">Sign in to start matching and connecting with real people.</p>
+        <p className="text-muted-foreground mb-8">Sign in to start matching and connecting with real people.</p>
         <Button onClick={() => router.push("/profile")} size="lg" className="rounded-2xl h-14 px-8 font-bold">
           Sign In / Sign Up
         </Button>
+      </div>
+    );
+  }
+
+  if (currentUserProfile?.isBlocked) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center">
+        <ShieldCheck className="w-20 h-20 text-destructive mb-6" />
+        <h2 className="text-3xl font-headline font-bold text-destructive mb-4">Account Blocked</h2>
+        <p className="text-muted-foreground">Violation of gender rules detected.</p>
       </div>
     );
   }
@@ -218,7 +241,7 @@ export default function ChatPage(props: {
             
             <div className="space-y-2">
               <h1 className="text-4xl font-headline font-bold">Real Live Vibe</h1>
-              <p className="text-muted-foreground max-w-xs mx-auto">Instant video matching with real people. No bots, no demos.</p>
+              <p className="text-muted-foreground max-w-xs mx-auto">Full screen video matching. Gender verified, 100% real.</p>
             </div>
 
             <div className="flex flex-col gap-3">
@@ -241,8 +264,8 @@ export default function ChatPage(props: {
                 </div>
               </div>
               <div className="space-y-2">
-                <h2 className="text-2xl font-headline font-bold animate-pulse">Searching Real Vibes...</h2>
-                <p className="text-muted-foreground">Looking for someone online now</p>
+                <h2 className="text-2xl font-headline font-bold animate-pulse">Searching {currentUserProfile?.gender === 'Male' ? 'Female' : 'Male'} Vibes...</h2>
+                <p className="text-muted-foreground">Looking for a real match</p>
               </div>
             </div>
           </div>

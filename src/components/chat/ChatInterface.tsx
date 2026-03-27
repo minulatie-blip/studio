@@ -1,17 +1,18 @@
-
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
-import { collection, serverTimestamp, query, orderBy, limit, doc } from "firebase/firestore";
-import { Send, LogOut, Loader2, UserPlus, Video, Phone, Mic, MicOff, VideoOff, X, PhoneIncoming, FastForward, AlertCircle, Camera } from "lucide-react";
+import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc, useAuth } from "@/firebase";
+import { collection, serverTimestamp, query, orderBy, limit, doc, updateDoc } from "firebase/firestore";
+import { Send, LogOut, Loader2, UserPlus, Video, Phone, X, FastForward, AlertCircle, ShieldAlert } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { verifyGender } from "@/ai/flows/verify-gender-flow";
+import { signOut } from "firebase/auth";
 
 interface ChatInterfaceProps {
   partner: any;
@@ -24,6 +25,7 @@ interface ChatInterfaceProps {
 export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNextMatch }: ChatInterfaceProps) {
   const { user } = useUser();
   const db = useFirestore();
+  const auth = useAuth();
   const [inputText, setInputText] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
@@ -33,39 +35,83 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
   const [callType, setCallType] = useState<"audio" | "video" | null>(null);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isBlocked, setIsBlocked] = useState(false);
 
-  // Fetch session to check mode
+  // Fetch session
   const sessionQuery = useMemoFirebase(() => {
     if (!db || !sessionId) return null;
     return doc(db, "chatSessions", sessionId);
   }, [db, sessionId]);
   const { data: session } = useDoc(sessionQuery);
 
-  // Fetch current user gender to enforce rules
+  // Fetch current user gender
   const currentUserQuery = useMemoFirebase(() => {
     if (!db || !user) return null;
     return doc(db, "users", user.uid);
   }, [db, user]);
   const { data: currentUserProfile } = useDoc(currentUserQuery);
 
-  // Rule: Male only messages Female, Female only messages Male
   const canMessage = useMemo(() => {
     if (!currentUserProfile || !partner) return false;
     const myGender = currentUserProfile.gender;
     const partnerGender = partner.gender;
-    
-    if (myGender === "Male" && partnerGender === "Female") return true;
-    if (myGender === "Female" && partnerGender === "Male") return true;
-    return false;
+    return (myGender === "Male" && partnerGender === "Female") || (myGender === "Female" && partnerGender === "Male");
   }, [currentUserProfile, partner]);
 
-  // Auto-start video if mode is 'live'
+  // AI Gender Verification Logic
+  const performGenderVerification = async () => {
+    if (!videoRef.current || !currentUserProfile || isVerifying || isBlocked) return;
+    
+    setIsVerifying(true);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = videoRef.current.videoWidth;
+      canvas.height = videoRef.current.videoHeight;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(videoRef.current, 0, 0);
+        const frame = canvas.toDataURL('image/jpeg', 0.5);
+        
+        const result = await verifyGender({
+          photoDataUri: frame,
+          claimedGender: currentUserProfile.gender
+        });
+
+        if (!result.isMatch) {
+          setIsBlocked(true);
+          const userRef = doc(db, "users", user!.uid);
+          await updateDoc(userRef, { isBlocked: true, blockedAt: serverTimestamp() });
+          toast({ 
+            variant: "destructive", 
+            title: "Security Violation", 
+            description: "Gender mismatch detected. Your account has been permanently blocked." 
+          });
+          setTimeout(() => signOut(auth), 3000);
+        }
+      }
+    } catch (error) {
+      console.error("Verification failed", error);
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
   useEffect(() => {
     if (session?.mode === 'live' && !isCallActive) {
       startCall('video');
     }
   }, [session]);
+
+  useEffect(() => {
+    if (isCallActive && callType === 'video' && stream) {
+      // Small delay to let the video start properly before capturing frame
+      const timer = setTimeout(performGenderVerification, 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [isCallActive, stream]);
 
   const messagesQuery = useMemoFirebase(() => {
     if (!db || !sessionId) return null;
@@ -98,63 +144,33 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
             videoRef.current.srcObject = mediaStream;
           }
         } catch (error) {
-          console.error('Error accessing camera:', error);
           setHasCameraPermission(false);
           setIsCallActive(false);
-          toast({
-            variant: 'destructive',
-            title: 'Camera Access Denied',
-            description: 'Please enable camera permissions in your browser settings to use this app.',
-          });
+          toast({ variant: 'destructive', title: 'Camera Access Denied' });
         }
       }
     };
 
-    if (isCallActive) {
-      getCameraPermission();
-    } else if (stream) {
-      stream.getTracks().forEach(track => track.stop());
-      setStream(null);
-    }
-
+    if (isCallActive) getCameraPermission();
     return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-      }
+      if (stream) stream.getTracks().forEach(track => track.stop());
     };
   }, [isCallActive, callType]);
 
   const handleSendMessage = async () => {
-    if (!inputText.trim() || !user || !db || !sessionId || !canMessage) return;
-
+    if (!inputText.trim() || !user || !db || !sessionId || !canMessage || isBlocked) return;
     const content = inputText.trim();
-    const messageData = {
+    addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), {
       id: Math.random().toString(36).slice(2),
       chatSessionId: sessionId,
       senderId: user.uid,
-      content: content,
+      content,
       timestamp: serverTimestamp(),
       type: "text",
       isRead: false,
       chatSessionUser1Id: user.uid, 
       chatSessionUser2Id: partner.id 
-    };
-
-    addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), messageData);
-    
-    // Update friendship last message for list view (WhatsApp style)
-    const friendshipRef = doc(db, "users", user.uid, "friendships", partner.id);
-    setDocumentNonBlocking(friendshipRef, {
-      lastMessage: content,
-      lastMessageTime: serverTimestamp(),
-      id: partner.id,
-      userId: user.uid,
-      friendId: partner.id,
-      name: partner.username || partner.name,
-      avatarUrl: partner.avatarUrl,
-      gender: partner.gender
-    }, { merge: true });
-
+    });
     setInputText("");
   };
 
@@ -163,74 +179,80 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
     setIsCallActive(true);
   };
 
-  const endCall = () => {
-    setIsCallActive(false);
-    setCallType(null);
-  };
+  if (isBlocked) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-destructive/5 rounded-3xl border-2 border-destructive">
+        <ShieldAlert className="w-20 h-20 text-destructive mb-6 animate-bounce" />
+        <h2 className="text-3xl font-headline font-bold text-destructive mb-2">Account Blocked</h2>
+        <p className="text-muted-foreground">Automatic gender detection identified a violation of our community standards.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-[calc(100vh-140px)] md:h-[calc(100vh-100px)] bg-card rounded-3xl overflow-hidden border-2 border-primary/20 shadow-2xl relative">
       
+      {/* FULL SCREEN VIDEO CALL OVERLAY */}
       {isCallActive && (
-        <div className="absolute inset-0 z-50 bg-background/95 flex flex-col items-center justify-center p-6 animate-in fade-in zoom-in duration-300">
-          <div className="relative mb-8 text-center">
-            <div className="relative inline-block">
-              <Avatar className="w-24 h-24 border-4 border-primary shadow-xl">
-                <AvatarImage src={partner.avatarUrl} className="object-cover" />
-                <AvatarFallback>{partner.username?.charAt(0)}</AvatarFallback>
-              </Avatar>
-              <div className="absolute -bottom-2 -right-2 w-8 h-8 bg-green-500 rounded-full flex items-center justify-center border-2 border-background">
-                {callType === 'video' ? <Video className="w-4 h-4 text-white" /> : <Phone className="w-4 h-4 text-white" />}
-              </div>
-            </div>
-            <h2 className="text-2xl font-headline font-bold mt-4">{partner.username}</h2>
-            <p className="text-muted-foreground animate-pulse">In a real {callType} call...</p>
-          </div>
+        <div className="absolute inset-0 z-50 bg-black flex flex-col animate-in fade-in zoom-in duration-300">
+          {/* Remote Video (Full Screen Placeholder) */}
+          <div className="flex-1 relative bg-zinc-900 overflow-hidden">
+             {/* In a real WebRTC app, this would be the remote video stream */}
+             <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <Avatar className="w-32 h-32 border-4 border-primary/50 mb-4 animate-pulse">
+                  <AvatarImage src={partner.avatarUrl} className="object-cover" />
+                  <AvatarFallback>{partner.username?.charAt(0)}</AvatarFallback>
+                </Avatar>
+                <h2 className="text-2xl font-headline font-bold text-white">{partner.username}</h2>
+                <p className="text-primary animate-pulse font-medium">Connecting live...</p>
+             </div>
 
-          <div className="w-full max-w-sm aspect-video bg-zinc-900 rounded-2xl overflow-hidden mb-8 border-2 border-primary/20 relative shadow-2xl">
-            <video 
-              ref={videoRef} 
-              className="w-full h-full object-cover mirror" 
-              autoPlay 
-              muted 
-              playsInline 
-            />
-            {!(hasCameraPermission) && hasCameraPermission !== null && (
-              <div className="absolute inset-0 flex items-center justify-center p-4">
-                <Alert variant="destructive" className="bg-destructive/10 border-none">
-                  <AlertCircle className="w-4 h-4" />
-                  <AlertTitle>Camera Required</AlertTitle>
-                  <AlertDescription>Please allow camera access in your browser.</AlertDescription>
-                </Alert>
-              </div>
-            )}
-            <div className="absolute bottom-4 left-4 bg-black/50 backdrop-blur-md px-3 py-1 rounded-lg">
-              <span className="text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                Live
-              </span>
-            </div>
-          </div>
+             {/* Partner Info Overlay */}
+             <div className="absolute top-6 left-6 z-10 flex items-center gap-3 bg-black/40 backdrop-blur-md p-3 rounded-2xl border border-white/10">
+                <Avatar className="w-10 h-10">
+                  <AvatarImage src={partner.avatarUrl} className="object-cover" />
+                  <AvatarFallback>{partner.username?.charAt(0)}</AvatarFallback>
+                </Avatar>
+                <div className="text-white">
+                  <p className="text-sm font-bold leading-none">{partner.username}</p>
+                  <p className="text-[10px] opacity-70 uppercase tracking-tighter">{partner.gender}</p>
+                </div>
+             </div>
 
-          <div className="flex items-center gap-6">
-            <Button 
-              size="icon" 
-              variant="destructive" 
-              className="w-16 h-16 rounded-full shadow-lg shadow-destructive/20 hover:scale-105 transition-transform"
-              onClick={endCall}
-            >
-              <X className="w-8 h-8" />
-            </Button>
-            {onNextMatch && (
-              <Button 
-                onClick={onNextMatch}
-                size="lg"
-                className="h-16 px-8 rounded-full font-bold gradient-bg border-none shadow-xl shadow-primary/20"
-              >
-                <FastForward className="w-5 h-5 mr-2" />
-                Skip User
-              </Button>
-            )}
+             {/* LOCAL VIDEO PREVIEW (Small PIP) */}
+             <div className="absolute bottom-24 right-6 w-32 md:w-48 aspect-[3/4] bg-black rounded-2xl border-2 border-primary/40 overflow-hidden shadow-2xl transition-all">
+                <video ref={videoRef} className="w-full h-full object-cover mirror" autoPlay muted playsInline />
+                {!hasCameraPermission && hasCameraPermission !== null && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-destructive/10">
+                    <AlertCircle className="w-6 h-6 text-destructive" />
+                  </div>
+                )}
+                <div className="absolute bottom-2 left-2 px-2 py-0.5 bg-primary/80 rounded-full">
+                  <span className="text-[8px] font-bold text-white uppercase">You</span>
+                </div>
+             </div>
+
+             {/* Call Controls Overlay */}
+             <div className="absolute bottom-6 left-0 right-0 flex justify-center items-center gap-4 px-6">
+                <Button 
+                  size="icon" 
+                  variant="destructive" 
+                  className="w-14 h-14 rounded-full shadow-2xl hover:scale-110 transition-transform"
+                  onClick={() => setIsCallActive(false)}
+                >
+                  <X className="w-6 h-6" />
+                </Button>
+                {onNextMatch && (
+                  <Button 
+                    onClick={onNextMatch}
+                    size="lg"
+                    className="h-14 px-8 rounded-full font-bold bg-white text-black hover:bg-zinc-200 shadow-2xl"
+                  >
+                    <FastForward className="w-5 h-5 mr-2" />
+                    Skip
+                  </Button>
+                )}
+             </div>
           </div>
         </div>
       )}
@@ -248,38 +270,30 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
         </div>
         
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" className="rounded-full text-primary hover:bg-primary/10" onClick={() => startCall("video")}>
+          <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={() => startCall("video")}>
             <Video className="w-4 h-4" />
           </Button>
-          <Button variant="ghost" size="icon" className="rounded-full text-primary hover:bg-primary/10" onClick={() => startCall("audio")}>
-            <Phone className="w-4 h-4" />
-          </Button>
-          <Button variant="ghost" size="icon" className="rounded-full text-primary hover:bg-primary/10" onClick={() => onAddFriend(partner)}>
+          <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={() => onAddFriend(partner)}>
             <UserPlus className="w-4 h-4" />
           </Button>
           {onNextMatch && (
-            <Button variant="ghost" size="icon" className="rounded-full text-primary hover:bg-primary/10" onClick={onNextMatch}>
+            <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={onNextMatch}>
               <FastForward className="w-4 h-4" />
             </Button>
           )}
-          <Button variant="ghost" size="icon" className="rounded-full text-destructive hover:bg-destructive/10" onClick={onEndChat}>
+          <Button variant="ghost" size="icon" className="rounded-full text-destructive" onClick={onEndChat}>
             <LogOut className="w-4 h-4" />
           </Button>
         </div>
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4" ref={scrollRef}>
-        {messagesLoading && (
-          <div className="flex justify-center p-4">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-          </div>
-        )}
         {!canMessage && (
           <Alert className="bg-yellow-500/10 border-yellow-500/20 text-yellow-600 rounded-2xl border-none">
             <AlertCircle className="w-4 h-4" />
-            <AlertTitle className="text-xs font-bold">Gender Rules Active</AlertTitle>
+            <AlertTitle className="text-xs font-bold">Gender Matching Active</AlertTitle>
             <AlertDescription className="text-[10px]">
-              VibeConnect restricts messaging to opposite genders only for matching sessions.
+              You can only chat and video call with the opposite gender.
             </AlertDescription>
           </Alert>
         )}
@@ -298,23 +312,16 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
       </div>
 
       <footer className="p-4 bg-background border-t">
-        <div className={cn(
-          "flex items-center gap-2 bg-muted/30 rounded-2xl p-1 pl-4",
-          !canMessage && "opacity-50 pointer-events-none"
-        )}>
+        <div className={cn("flex items-center gap-2 bg-muted/30 rounded-2xl p-1 pl-4", (!canMessage || isBlocked) && "opacity-50 pointer-events-none")}>
           <Input 
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSendMessage()}
-            placeholder={canMessage ? "Type a message..." : "Messaging restricted..."}
+            placeholder={canMessage ? "Type a message..." : "Chat restricted..."}
             className="border-none bg-transparent focus-visible:ring-0 text-base"
-            disabled={!canMessage}
+            disabled={!canMessage || isBlocked}
           />
-          <Button 
-            onClick={handleSendMessage}
-            disabled={!inputText.trim() || !canMessage}
-            className="rounded-xl w-12 h-12 p-0 gradient-bg shadow-lg shadow-primary/20 border-none"
-          >
+          <Button onClick={handleSendMessage} disabled={!inputText.trim() || !canMessage} className="rounded-xl w-12 h-12 p-0 gradient-bg border-none">
             <Send className="w-5 h-5 text-white" />
           </Button>
         </div>
