@@ -4,12 +4,12 @@ import { useState, useEffect, useRef } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, addDoc, serverTimestamp, query, orderBy, limit } from "firebase/firestore";
-import { Smile, Send, MoreVertical, Flag, UserPlus, X, LogOut, Loader2 } from "lucide-react";
+import { collection, serverTimestamp, query, orderBy, limit } from "firebase/firestore";
+import { Send, LogOut, Loader2, UserPlus } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
 interface ChatInterfaceProps {
   partner: any;
@@ -25,7 +25,6 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
   const scrollRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
 
-  // 1. Subscribe to real-time messages for this session
   const messagesQuery = useMemoFirebase(() => {
     if (!db || !sessionId) return null;
     return query(
@@ -53,22 +52,26 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
       timestamp: serverTimestamp(),
       type: "text",
       isRead: false,
-      // Denormalized IDs for rules
       chatSessionUser1Id: user.uid, 
-      chatSessionUser2Id: partner.id // Simple hack for demo mode
+      chatSessionUser2Id: partner.id 
     };
 
     try {
-      await addDoc(collection(db, "chatSessions", sessionId, "messages"), messageData);
+      addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), messageData);
       setInputText("");
 
-      // Simulate a response for demo users
       if (partner.username) {
-        setTimeout(async () => {
-          const responses = ["That's cool!", "I'm totally vibing with you.", "Tell me more about yourself.", "Haha, nice!", "😊"];
-          await addDoc(collection(db, "chatSessions", sessionId, "messages"), {
+        setTimeout(() => {
+          const responses = [
+            "That's cool!", 
+            "I'm totally vibing with you.", 
+            "Tell me more about yourself.", 
+            "Haha, nice!", 
+            "😊"
+          ];
+          addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), {
             ...messageData,
-            senderId: "demo_user",
+            senderId: partner.id, // Use partner ID as sender
             content: responses[Math.floor(Math.random() * responses.length)],
             timestamp: serverTimestamp()
           });
@@ -81,7 +84,6 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
 
   return (
     <div className="flex flex-col h-[calc(100vh-140px)] md:h-[calc(100vh-100px)] bg-card rounded-3xl overflow-hidden border-2 border-primary/20 shadow-2xl">
-      {/* Header */}
       <header className="p-4 bg-muted/50 border-b flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="relative">
@@ -107,7 +109,6 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
         </div>
       </header>
 
-      {/* Messages */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4" ref={scrollRef}>
         {messagesLoading && (
           <div className="flex justify-center p-4">
@@ -128,7 +129,6 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
         ))}
       </div>
 
-      {/* Input */}
       <footer className="p-4 bg-background border-t">
         <div className="flex items-center gap-2 bg-muted/30 rounded-2xl p-1 pl-4">
           <Input 

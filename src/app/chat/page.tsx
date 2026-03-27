@@ -1,15 +1,16 @@
 "use client";
 
-import { useState, use, useEffect } from "react";
+import { useState, use } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { ChatInterface } from "@/components/chat/ChatInterface";
 import { Button } from "@/components/ui/button";
-import { useUser, useFirestore, useMemoFirebase } from "@/firebase";
-import { collection, query, where, getDocs, addDoc, serverTimestamp, doc, getDoc } from "firebase/firestore";
+import { useUser, useFirestore } from "@/firebase";
+import { collection, addDoc, serverTimestamp, doc, setDoc } from "firebase/firestore";
 import { generateDemoUserForMatching } from "@/ai/flows/generate-demo-user-for-matching";
 import { useToast } from "@/hooks/use-toast";
 import { MessageCircle, RefreshCw, Zap, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
 export default function ChatPage(props: {
   params: Promise<any>;
@@ -28,19 +29,18 @@ export default function ChatPage(props: {
     if (!user || !db) return;
     setIsMatching(true);
     try {
-      // 1. Generate a demo partner (AI simulated user)
       const partnerData = await generateDemoUserForMatching({});
+      const partnerId = "demo_" + Math.random().toString(36).slice(2, 9);
       
-      // 2. Create a chat session in Firestore
       const sessionRef = await addDoc(collection(db, "chatSessions"), {
         user1Id: user.uid,
-        user2Id: "demo_" + Math.random().toString(36).slice(2, 9),
-        partnerInfo: partnerData, // Denormalize partner info for the session
+        user2Id: partnerId,
+        partnerInfo: partnerData,
         startTime: serverTimestamp(),
         isActive: true
       });
       
-      setPartner({ ...partnerData, id: sessionRef.id });
+      setPartner({ ...partnerData, id: partnerId });
       setCurrentSessionId(sessionRef.id);
       
       toast({ title: "Connected!", description: `Vibing with ${partnerData.username}` });
@@ -54,14 +54,18 @@ export default function ChatPage(props: {
   const handleAddFriend = async (p: any) => {
     if (!user || !db) return;
     try {
+      // Use setDoc with friend ID as document ID to match rule expectations
       const friendshipRef = doc(db, "users", user.uid, "friendships", p.id);
-      await addDoc(collection(db, "users", user.uid, "friendships"), {
+      setDocumentNonBlocking(friendshipRef, {
+        id: p.id,
+        userId: user.uid, // Required by security rules
         friendId: p.id,
         name: p.username,
         avatarUrl: p.avatarUrl,
         gender: p.gender,
         createdAt: serverTimestamp()
-      });
+      }, { merge: true });
+      
       toast({ title: "Friend Added", description: `${p.username} is now in your list!` });
     } catch (error: any) {
       toast({ variant: "destructive", title: "Error", description: error.message });

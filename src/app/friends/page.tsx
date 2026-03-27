@@ -5,13 +5,14 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { UserPlus, MessageCircle, Trash2, Search, Sparkles, Phone, Loader2 } from "lucide-react";
+import { UserPlus, MessageCircle, Trash2, Search, Sparkles, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, addDoc, deleteDoc, doc, serverTimestamp } from "firebase/firestore";
+import { collection, serverTimestamp, doc } from "firebase/firestore";
 import { generateFriendProfileWithAvatar } from "@/ai/flows/generate-friend-profile-with-avatar";
 import { cn } from "@/lib/utils";
+import { setDocumentNonBlocking, deleteDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
 export default function FriendsPage(props: {
   params: Promise<any>;
@@ -24,7 +25,6 @@ export default function FriendsPage(props: {
   const [isAdding, setIsAdding] = useState(false);
   const { toast } = useToast();
 
-  // 1. Subscribe to friends in Firestore
   const friendsQuery = useMemoFirebase(() => {
     if (!db || !user) return null;
     return collection(db, "users", user.uid, "friendships");
@@ -37,13 +37,19 @@ export default function FriendsPage(props: {
     setIsAdding(true);
     try {
       const result = await generateFriendProfileWithAvatar({});
-      await addDoc(collection(db, "users", user.uid, "friendships"), {
-        friendId: "ai_" + Math.random().toString(36).slice(2, 9),
+      const friendId = "ai_" + Math.random().toString(36).slice(2, 9);
+      
+      const friendshipRef = doc(db, "users", user.uid, "friendships", friendId);
+      setDocumentNonBlocking(friendshipRef, {
+        id: friendId,
+        userId: user.uid, // Required by security rules
+        friendId: friendId,
         name: result.name,
         gender: result.gender,
         avatarUrl: result.avatarUrl,
         createdAt: serverTimestamp()
-      });
+      }, { merge: true });
+      
       toast({ title: "New Friend!", description: `${result.name} added to your vibe circle.` });
     } catch (error: any) {
       toast({ variant: "destructive", title: "Error", description: error.message });
@@ -55,7 +61,8 @@ export default function FriendsPage(props: {
   const removeFriend = async (friendDocId: string) => {
     if (!user || !db) return;
     try {
-      await deleteDoc(doc(db, "users", user.uid, "friendships", friendDocId));
+      const friendshipRef = doc(db, "users", user.uid, "friendships", friendDocId);
+      deleteDocumentNonBlocking(friendshipRef);
       toast({ title: "Friend Removed" });
     } catch (error: any) {
       toast({ variant: "destructive", title: "Error", description: error.message });
