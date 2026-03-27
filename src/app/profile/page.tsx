@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useRef } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { useUser, useFirestore, useAuth } from "@/firebase";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Edit2, Save, LogOut, RefreshCw, User, Mail, Lock, Phone } from "lucide-react";
+import { Edit2, Save, LogOut, RefreshCw, User, Mail, Lock, Phone, Upload, Image as ImageIcon } from "lucide-react";
 import { generateUserProfileAvatar } from "@/ai/flows/generate-user-profile-avatar";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,7 @@ export default function ProfilePage(props: {
   
   const [isLoading, setIsLoading] = useState(false);
   const { toast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     async function fetchProfile() {
@@ -52,14 +53,74 @@ export default function ProfilePage(props: {
           setEditGender(data.gender);
           setEditPhone(data.phoneNumber || "");
         } else {
-          setIsEditing(true); // Force profile creation if authenticated but no doc
+          setIsEditing(true);
         }
       }
     }
     fetchProfile();
   }, [user, db]);
 
-  if (isUserLoading) return null;
+  const compressImage = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = (event) => {
+        const img = new Image();
+        img.src = event.target?.result as string;
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          const MAX_WIDTH = 200;
+          const MAX_HEIGHT = 200;
+          let width = img.width;
+          let height = img.height;
+
+          if (width > height) {
+            if (width > MAX_WIDTH) {
+              height *= MAX_WIDTH / width;
+              width = MAX_WIDTH;
+            }
+          } else {
+            if (height > MAX_HEIGHT) {
+              width *= MAX_HEIGHT / height;
+              height = MAX_HEIGHT;
+            }
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx?.drawImage(img, 0, 0, width, height);
+          
+          // Using low quality JPEG to save space/bandwidth
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.5);
+          resolve(dataUrl);
+        };
+        img.onerror = (err) => reject(err);
+      };
+      reader.onerror = (err) => reject(err);
+    });
+  };
+
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file || !user || !db) return;
+
+    setIsLoading(true);
+    try {
+      const lowQualityDataUrl = await compressImage(file);
+      await updateDoc(doc(db, "users", user.uid), {
+        avatarUrl: lowQualityDataUrl,
+        updatedAt: serverTimestamp(),
+      });
+      setProfile({ ...profile, avatarUrl: lowQualityDataUrl });
+      toast({ title: "Photo Uploaded", description: "Low-quality version saved to save load." });
+    } catch (error: any) {
+      toast({ variant: "destructive", title: "Upload Error", description: "Failed to process image." });
+    } finally {
+      setIsLoading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
 
   const handleAuth = async () => {
     setIsLoading(true);
@@ -69,7 +130,6 @@ export default function ProfilePage(props: {
         toast({ title: "Logged In", description: "Welcome back!" });
       } else {
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        // Initial profile skeleton
         const userId = userCredential.user.uid;
         const tempName = "Viber_" + userId.slice(0, 4);
         const avatarResult = await generateUserProfileAvatar({ username: tempName, gender: "Other" });
@@ -140,6 +200,8 @@ export default function ProfilePage(props: {
     }
   };
 
+  if (isUserLoading) return null;
+
   if (!user) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center px-4">
@@ -189,14 +251,33 @@ export default function ProfilePage(props: {
                 {profile?.username?.charAt(0)}
               </AvatarFallback>
             </Avatar>
-            <Button 
-              size="icon" 
-              className="absolute bottom-0 right-0 rounded-full w-10 h-10 shadow-lg"
-              onClick={handleRefreshAvatar}
-              disabled={isLoading}
-            >
-              <RefreshCw className={cn("w-5 h-5", isLoading && "animate-spin")} />
-            </Button>
+            <div className="absolute bottom-0 right-0 flex gap-1">
+              <Button 
+                size="icon" 
+                className="rounded-full w-10 h-10 shadow-lg bg-background border hover:bg-muted text-foreground"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isLoading}
+                title="Upload Photo"
+              >
+                <Upload className="w-4 h-4" />
+              </Button>
+              <Button 
+                size="icon" 
+                className="rounded-full w-10 h-10 shadow-lg"
+                onClick={handleRefreshAvatar}
+                disabled={isLoading}
+                title="AI Generate Avatar"
+              >
+                <RefreshCw className={cn("w-4 h-4", isLoading && "animate-spin")} />
+              </Button>
+            </div>
+            <input 
+              type="file" 
+              ref={fileInputRef} 
+              className="hidden" 
+              accept="image/*" 
+              onChange={handleFileUpload}
+            />
           </div>
           <h1 className="text-4xl font-headline font-bold tracking-tight mb-2">
             {profile?.username}
@@ -211,7 +292,7 @@ export default function ProfilePage(props: {
               <div className="flex justify-between items-center">
                 <CardTitle className="font-headline text-2xl">Profile Settings</CardTitle>
                 <Button variant="ghost" onClick={() => setIsEditing(!isEditing)} className="rounded-xl">
-                  {isEditing ? <Save className="w-4 h-4 mr-2" /> : <Edit2 className="w-4 h-4 mr-2" />}
+                  {isEditing ? <ImageIcon className="w-4 h-4 mr-2" /> : <Edit2 className="w-4 h-4 mr-2" />}
                   {isEditing ? "Cancel" : "Edit Profile"}
                 </Button>
               </div>
