@@ -1,13 +1,13 @@
 
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
-import { collection, serverTimestamp, query, orderBy, limit } from "firebase/firestore";
-import { Send, LogOut, Loader2, UserPlus, Video, Phone, Mic, MicOff, VideoOff, X, PhoneIncoming } from "lucide-react";
+import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
+import { collection, serverTimestamp, query, orderBy, limit, doc } from "firebase/firestore";
+import { Send, LogOut, Loader2, UserPlus, Video, Phone, Mic, MicOff, VideoOff, X, PhoneIncoming, FastForward, AlertCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
@@ -18,9 +18,10 @@ interface ChatInterfaceProps {
   sessionId: string;
   onEndChat: () => void;
   onAddFriend: (partner: any) => void;
+  onNextMatch?: () => void;
 }
 
-export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: ChatInterfaceProps) {
+export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNextMatch }: ChatInterfaceProps) {
   const { user } = useUser();
   const db = useFirestore();
   const [inputText, setInputText] = useState("");
@@ -31,10 +32,40 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
   const [isCallActive, setIsCallActive] = useState(false);
   const [callType, setCallType] = useState<"audio" | "video" | null>(null);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | null>(null);
-  const [isMicMuted, setIsMicMuted] = useState(false);
-  const [isVideoOff, setIsVideoOff] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
+
+  // Fetch session to check mode
+  const sessionQuery = useMemoFirebase(() => {
+    if (!db || !sessionId) return null;
+    return doc(db, "chatSessions", sessionId);
+  }, [db, sessionId]);
+  const { data: session } = useDoc(sessionQuery);
+
+  // Fetch current user gender to enforce rules
+  const currentUserQuery = useMemoFirebase(() => {
+    if (!db || !user) return null;
+    return doc(db, "users", user.uid);
+  }, [db, user]);
+  const { data: currentUserProfile } = useDoc(currentUserQuery);
+
+  // Rule: Male only messages Female, Female only messages Male
+  const canMessage = useMemo(() => {
+    if (!currentUserProfile || !partner) return false;
+    const myGender = currentUserProfile.gender;
+    const partnerGender = partner.gender;
+    
+    if (myGender === "Male" && partnerGender === "Female") return true;
+    if (myGender === "Female" && partnerGender === "Male") return true;
+    return false;
+  }, [currentUserProfile, partner]);
+
+  // Auto-start video if mode is 'live'
+  useEffect(() => {
+    if (session?.mode === 'live' && !isCallActive) {
+      startCall('video');
+    }
+  }, [session]);
 
   const messagesQuery = useMemoFirebase(() => {
     if (!db || !sessionId) return null;
@@ -53,7 +84,6 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
     }
   }, [messages]);
 
-  // Camera and Audio Handling
   useEffect(() => {
     if (isCallActive) {
       const getMediaPermission = async () => {
@@ -68,33 +98,19 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
             videoRef.current.srcObject = mediaStream;
           }
         } catch (error) {
-          console.error('Error accessing media:', error);
           setHasCameraPermission(false);
-          toast({
-            variant: 'destructive',
-            title: 'Permission Denied',
-            description: 'Please enable camera/microphone permissions to call.',
-          });
           setIsCallActive(false);
         }
       };
       getMediaPermission();
-    } else {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-        setStream(null);
-      }
+    } else if (stream) {
+      stream.getTracks().forEach(track => track.stop());
+      setStream(null);
     }
-
-    return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-      }
-    };
   }, [isCallActive, callType]);
 
   const handleSendMessage = async () => {
-    if (!inputText.trim() || !user || !db || !sessionId) return;
+    if (!inputText.trim() || !user || !db || !sessionId || !canMessage) return;
 
     const messageData = {
       id: Math.random().toString(36).slice(2),
@@ -108,55 +124,38 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
       chatSessionUser2Id: partner.id 
     };
 
-    try {
-      addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), messageData);
-      setInputText("");
+    addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), messageData);
+    setInputText("");
 
-      // Simulate partner response
-      if (partner.username) {
-        setTimeout(() => {
-          const responses = [
-            "That's cool!", 
-            "I'm totally vibing with you.", 
-            "Tell me more about yourself.", 
-            "Haha, nice!", 
-            "😊",
-            "Let's jump on a call?"
-          ];
-          addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), {
-            ...messageData,
-            id: Math.random().toString(36).slice(2),
-            senderId: partner.id,
-            content: responses[Math.floor(Math.random() * responses.length)],
-            timestamp: serverTimestamp()
-          });
-        }, 2000);
-      }
-    } catch (e: any) {
-      toast({ variant: "destructive", title: "Error", description: "Failed to send message." });
+    // Simple auto-reply from demo users
+    if (partner.id.startsWith("demo_")) {
+      setTimeout(() => {
+        addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), {
+          ...messageData,
+          id: Math.random().toString(36).slice(2),
+          senderId: partner.id,
+          content: "Hey there! I'm vibing with this session. Ready for more?",
+          timestamp: serverTimestamp()
+        });
+      }, 1500);
     }
   };
 
   const startCall = (type: "audio" | "video") => {
     setCallType(type);
     setIsCallActive(true);
-    toast({ title: `Calling ${partner.username}...` });
   };
 
   const endCall = () => {
     setIsCallActive(false);
     setCallType(null);
-    if (stream) {
-      stream.getTracks().forEach(track => track.stop());
-    }
   };
 
   return (
     <div className="flex flex-col h-[calc(100vh-140px)] md:h-[calc(100vh-100px)] bg-card rounded-3xl overflow-hidden border-2 border-primary/20 shadow-2xl relative">
       
-      {/* Call Overlay */}
       {isCallActive && (
-        <div className="absolute inset-0 z-50 bg-background/95 flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in duration-300">
+        <div className="absolute inset-0 z-50 bg-background/95 flex flex-col items-center justify-center p-6 animate-in fade-in zoom-in duration-300">
           <div className="relative mb-8">
             <Avatar className="w-24 h-24 border-4 border-primary">
               <AvatarImage src={partner.avatarUrl} />
@@ -167,29 +166,21 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
             </div>
           </div>
 
-          <h2 className="text-2xl font-headline font-bold mb-2">Calling {partner.username}</h2>
-          <p className="text-muted-foreground animate-pulse mb-8">Connecting secure line...</p>
+          <h2 className="text-2xl font-headline font-bold mb-2">{partner.username}</h2>
+          <p className="text-muted-foreground animate-pulse mb-8">Live Video Connected</p>
 
           {callType === "video" && (
-            <div className="w-full max-w-sm aspect-video bg-muted rounded-2xl overflow-hidden mb-8 border-2 border-primary/20 relative">
+            <div className="w-full max-w-sm aspect-video bg-muted rounded-2xl overflow-hidden mb-8 border-2 border-primary/20 relative shadow-2xl">
               <video 
                 ref={videoRef} 
-                className={cn("w-full h-full object-cover", isVideoOff && "hidden")} 
+                className="w-full h-full object-cover" 
                 autoPlay 
                 muted 
                 playsInline 
               />
-              {isVideoOff && (
-                <div className="absolute inset-0 flex items-center justify-center bg-zinc-900 text-white">
-                  <VideoOff className="w-12 h-12 opacity-50" />
-                </div>
-              )}
-              {hasCameraPermission === false && (
-                <div className="absolute inset-0 p-4">
-                  <Alert variant="destructive">
-                    <AlertTitle>Access Required</AlertTitle>
-                    <AlertDescription>Enable camera to see preview.</AlertDescription>
-                  </Alert>
+              {!hasCameraPermission && hasCameraPermission !== null && (
+                <div className="absolute inset-0 flex items-center justify-center bg-zinc-900 text-white p-4 text-center">
+                  <p className="text-sm">Camera access denied. Please enable it in browser settings.</p>
                 </div>
               )}
             </div>
@@ -198,30 +189,19 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
           <div className="flex items-center gap-6">
             <Button 
               size="icon" 
-              variant="outline" 
-              className={cn("w-14 h-14 rounded-full border-2", isMicMuted && "bg-destructive text-destructive-foreground border-destructive")}
-              onClick={() => setIsMicMuted(!isMicMuted)}
-            >
-              {isMicMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
-            </Button>
-            
-            <Button 
-              size="icon" 
               variant="destructive" 
               className="w-16 h-16 rounded-full shadow-lg shadow-destructive/20"
               onClick={endCall}
             >
               <X className="w-8 h-8" />
             </Button>
-
-            {callType === "video" && (
+            {onNextMatch && (
               <Button 
-                size="icon" 
-                variant="outline" 
-                className={cn("w-14 h-14 rounded-full border-2", isVideoOff && "bg-destructive text-destructive-foreground border-destructive")}
-                onClick={() => setIsVideoOff(!isVideoOff)}
+                onClick={onNextMatch}
+                className="h-16 px-8 rounded-full font-bold gradient-bg border-none"
               >
-                {isVideoOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
+                <FastForward className="w-5 h-5 mr-2" />
+                Skip User
               </Button>
             )}
           </div>
@@ -230,29 +210,28 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
 
       <header className="p-4 bg-muted/50 border-b flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="relative">
-            <Avatar className="w-10 h-10 border-2 border-primary/20">
-              <AvatarImage src={partner.avatarUrl} />
-              <AvatarFallback>{partner.username?.charAt(0)}</AvatarFallback>
-            </Avatar>
-            <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white" />
-          </div>
+          <Avatar className="w-10 h-10 border-2 border-primary/20">
+            <AvatarImage src={partner.avatarUrl} />
+            <AvatarFallback>{partner.username?.charAt(0)}</AvatarFallback>
+          </Avatar>
           <div>
             <h3 className="font-headline font-bold text-sm leading-none mb-1">{partner.username}</h3>
-            <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-tight">Active Session</p>
+            <p className="text-[10px] text-muted-foreground font-medium uppercase">{partner.gender}</p>
           </div>
         </div>
         
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={() => startCall("audio")}>
-            <Phone className="w-4 h-4" />
-          </Button>
           <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={() => startCall("video")}>
             <Video className="w-4 h-4" />
           </Button>
           <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={() => onAddFriend(partner)}>
             <UserPlus className="w-4 h-4" />
           </Button>
+          {onNextMatch && (
+            <Button variant="ghost" size="icon" className="rounded-full text-primary" onClick={onNextMatch}>
+              <FastForward className="w-4 h-4" />
+            </Button>
+          )}
           <Button variant="ghost" size="icon" className="rounded-full text-destructive" onClick={onEndChat}>
             <LogOut className="w-4 h-4" />
           </Button>
@@ -264,6 +243,15 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
           <div className="flex justify-center p-4">
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
           </div>
+        )}
+        {!canMessage && (
+          <Alert className="bg-yellow-500/10 border-yellow-500/20 text-yellow-600 rounded-2xl border-none">
+            <AlertCircle className="w-4 h-4" />
+            <AlertTitle className="text-xs font-bold">Gender Rules Active</AlertTitle>
+            <AlertDescription className="text-[10px]">
+              VibeConnect restricts messaging to opposite genders only for matching sessions.
+            </AlertDescription>
+          </Alert>
         )}
         {messages?.map((msg) => (
           <div key={msg.id} className={cn("flex", msg.senderId === user?.uid ? "justify-end" : "justify-start")}>
@@ -280,18 +268,22 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend }: Ch
       </div>
 
       <footer className="p-4 bg-background border-t">
-        <div className="flex items-center gap-2 bg-muted/30 rounded-2xl p-1 pl-4">
+        <div className={cn(
+          "flex items-center gap-2 bg-muted/30 rounded-2xl p-1 pl-4",
+          !canMessage && "opacity-50 pointer-events-none"
+        )}>
           <Input 
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSendMessage()}
-            placeholder="Type a message..." 
+            placeholder={canMessage ? "Type a message..." : "Messaging restricted..."}
             className="border-none bg-transparent focus-visible:ring-0 text-base"
+            disabled={!canMessage}
           />
           <Button 
             onClick={handleSendMessage}
-            disabled={!inputText.trim()}
-            className="rounded-xl w-12 h-12 p-0 gradient-bg shadow-lg shadow-primary/20"
+            disabled={!inputText.trim() || !canMessage}
+            className="rounded-xl w-12 h-12 p-0 gradient-bg shadow-lg shadow-primary/20 border-none"
           >
             <Send className="w-5 h-5 text-white" />
           </Button>
