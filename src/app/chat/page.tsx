@@ -122,22 +122,25 @@ export default function ChatPage(props: {
       const currentUserData = userSnap.data();
       const targetGender = currentUserData?.gender === "Male" ? "Female" : "Male";
 
-      // 2. Query for real users of the opposite gender who are online (or just random)
+      // 2. Query for users of the opposite gender
+      // Removed the inequality filter on 'id' to avoid index requirements
       const usersRef = collection(db, "users");
       const q = query(
         usersRef, 
         where("gender", "==", targetGender),
-        where("id", "!=", user.uid),
-        limit(10)
+        limit(30)
       );
       
       const querySnap = await getDocs(q);
       let partnerData: any = null;
       let partnerId: string = "";
 
-      if (!querySnap.empty) {
+      // Filter current user out in-memory to avoid composite index error
+      const availablePartners = querySnap.docs.filter(d => d.id !== user.uid);
+
+      if (availablePartners.length > 0) {
         // Pick a random real user from the results
-        const randomDoc = querySnap.docs[Math.floor(Math.random() * querySnap.docs.length)];
+        const randomDoc = availablePartners[Math.floor(Math.random() * availablePartners.length)];
         partnerData = randomDoc.data();
         partnerId = randomDoc.id;
       } else {
@@ -145,7 +148,7 @@ export default function ChatPage(props: {
         const demo = await generateDemoUserForMatching({});
         partnerData = {
           ...demo,
-          gender: targetGender // Ensure demo user matches the target gender
+          gender: targetGender
         };
         partnerId = "demo_" + Math.random().toString(36).slice(2, 9);
       }

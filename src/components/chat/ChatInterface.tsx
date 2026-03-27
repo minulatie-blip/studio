@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUser, useFirestore, useCollection, useMemoFirebase, useDoc } from "@/firebase";
 import { collection, serverTimestamp, query, orderBy, limit, doc } from "firebase/firestore";
-import { Send, LogOut, Loader2, UserPlus, Video, Phone, Mic, MicOff, VideoOff, X, PhoneIncoming, FastForward, AlertCircle } from "lucide-react";
+import { Send, LogOut, Loader2, UserPlus, Video, Phone, Mic, MicOff, VideoOff, X, PhoneIncoming, FastForward, AlertCircle, Camera } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { addDocumentNonBlocking } from "@/firebase/non-blocking-updates";
@@ -85,8 +85,8 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
   }, [messages]);
 
   useEffect(() => {
-    if (isCallActive) {
-      const getMediaPermission = async () => {
+    const getCameraPermission = async () => {
+      if (isCallActive) {
         try {
           const mediaStream = await navigator.mediaDevices.getUserMedia({
             video: callType === "video",
@@ -98,15 +98,30 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
             videoRef.current.srcObject = mediaStream;
           }
         } catch (error) {
+          console.error('Error accessing camera:', error);
           setHasCameraPermission(false);
           setIsCallActive(false);
+          toast({
+            variant: 'destructive',
+            title: 'Camera Access Denied',
+            description: 'Please enable camera permissions in your browser settings to use this app.',
+          });
         }
-      };
-      getMediaPermission();
+      }
+    };
+
+    if (isCallActive) {
+      getCameraPermission();
     } else if (stream) {
       stream.getTracks().forEach(track => track.stop());
       setStream(null);
     }
+
+    return () => {
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+      }
+    };
   }, [isCallActive, callType]);
 
   const handleSendMessage = async () => {
@@ -156,41 +171,50 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
       
       {isCallActive && (
         <div className="absolute inset-0 z-50 bg-background/95 flex flex-col items-center justify-center p-6 animate-in fade-in zoom-in duration-300">
-          <div className="relative mb-8">
-            <Avatar className="w-24 h-24 border-4 border-primary">
-              <AvatarImage src={partner.avatarUrl} />
-              <AvatarFallback>{partner.username?.charAt(0)}</AvatarFallback>
-            </Avatar>
-            <div className="absolute -bottom-2 -right-2 w-8 h-8 bg-green-500 rounded-full flex items-center justify-center border-2 border-background">
-              <PhoneIncoming className="w-4 h-4 text-white" />
+          <div className="relative mb-8 text-center">
+            <div className="relative inline-block">
+              <Avatar className="w-24 h-24 border-4 border-primary shadow-xl">
+                <AvatarImage src={partner.avatarUrl} />
+                <AvatarFallback>{partner.username?.charAt(0)}</AvatarFallback>
+              </Avatar>
+              <div className="absolute -bottom-2 -right-2 w-8 h-8 bg-green-500 rounded-full flex items-center justify-center border-2 border-background">
+                <Video className="w-4 h-4 text-white" />
+              </div>
             </div>
+            <h2 className="text-2xl font-headline font-bold mt-4">{partner.username}</h2>
+            <p className="text-muted-foreground animate-pulse">Live with {currentUserProfile?.username}</p>
           </div>
 
-          <h2 className="text-2xl font-headline font-bold mb-2">{partner.username}</h2>
-          <p className="text-muted-foreground animate-pulse mb-8">Live Video Connected</p>
-
-          {callType === "video" && (
-            <div className="w-full max-w-sm aspect-video bg-muted rounded-2xl overflow-hidden mb-8 border-2 border-primary/20 relative shadow-2xl">
-              <video 
-                ref={videoRef} 
-                className="w-full h-full object-cover" 
-                autoPlay 
-                muted 
-                playsInline 
-              />
-              {!hasCameraPermission && hasCameraPermission !== null && (
-                <div className="absolute inset-0 flex items-center justify-center bg-zinc-900 text-white p-4 text-center">
-                  <p className="text-sm">Camera access denied. Please enable it in browser settings.</p>
-                </div>
-              )}
+          <div className="w-full max-w-sm aspect-video bg-zinc-900 rounded-2xl overflow-hidden mb-8 border-2 border-primary/20 relative shadow-2xl">
+            <video 
+              ref={videoRef} 
+              className="w-full h-full object-cover mirror" 
+              autoPlay 
+              muted 
+              playsInline 
+            />
+            {!(hasCameraPermission) && hasCameraPermission !== null && (
+              <div className="absolute inset-0 flex items-center justify-center p-4">
+                <Alert variant="destructive" className="bg-destructive/10 border-none">
+                  <AlertCircle className="w-4 h-4" />
+                  <AlertTitle>Camera Required</AlertTitle>
+                  <AlertDescription>Please allow camera access in your browser.</AlertDescription>
+                </Alert>
+              </div>
+            )}
+            <div className="absolute bottom-4 left-4 bg-black/50 backdrop-blur-md px-3 py-1 rounded-lg">
+              <span className="text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+                <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                Live
+              </span>
             </div>
-          )}
+          </div>
 
           <div className="flex items-center gap-6">
             <Button 
               size="icon" 
               variant="destructive" 
-              className="w-16 h-16 rounded-full shadow-lg shadow-destructive/20"
+              className="w-16 h-16 rounded-full shadow-lg shadow-destructive/20 hover:scale-105 transition-transform"
               onClick={endCall}
             >
               <X className="w-8 h-8" />
@@ -198,7 +222,8 @@ export function ChatInterface({ partner, sessionId, onEndChat, onAddFriend, onNe
             {onNextMatch && (
               <Button 
                 onClick={onNextMatch}
-                className="h-16 px-8 rounded-full font-bold gradient-bg border-none"
+                size="lg"
+                className="h-16 px-8 rounded-full font-bold gradient-bg border-none shadow-xl shadow-primary/20"
               >
                 <FastForward className="w-5 h-5 mr-2" />
                 Skip User
