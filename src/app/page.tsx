@@ -1,5 +1,6 @@
 "use client";
 
+import { use } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
 import { MessageCircle, Sparkles, Zap, ShieldCheck, Users } from "lucide-react";
@@ -7,7 +8,12 @@ import Link from "next/link";
 import { useLocalUser } from "@/hooks/use-local-user";
 import { useRouter } from "next/navigation";
 
-export default function Home() {
+export default function Home(props: {
+  params: Promise<any>;
+  searchParams: Promise<any>;
+}) {
+  const _params = use(props.params);
+  const _searchParams = use(props.searchParams);
   const { user } = useLocalUser();
   const router = useRouter();
 

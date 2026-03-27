@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, use } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { ChatInterface } from "@/components/chat/ChatInterface";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,12 @@ import { useToast } from "@/hooks/use-toast";
 import { Loader2, MessageCircle, RefreshCw, Zap, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 
-export default function ChatPage() {
+export default function ChatPage(props: {
+  params: Promise<any>;
+  searchParams: Promise<any>;
+}) {
+  const _params = use(props.params);
+  const _searchParams = use(props.searchParams);
   const { user, loading: userLoading } = useLocalUser();
   const [partner, setPartner] = useState<GenerateDemoUserForMatchingOutput | null>(null);
   const [isMatching, setIsMatching] = useState(false);
@@ -21,7 +26,6 @@ export default function ChatPage() {
     setIsMatching(true);
     setPartner(null);
     try {
-      // Simulate delay for "smart matching"
       await new Promise(resolve => setTimeout(resolve, 2000));
       const newPartner = await generateDemoUserForMatching({});
       setPartner(newPartner);

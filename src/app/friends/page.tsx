@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, use } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -18,7 +18,12 @@ interface Friend {
   avatarUrl?: string;
 }
 
-export default function FriendsPage() {
+export default function FriendsPage(props: {
+  params: Promise<any>;
+  searchParams: Promise<any>;
+}) {
+  const _params = use(props.params);
+  const _searchParams = use(props.searchParams);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [search, setSearch] = useState("");
   const [isAdding, setIsAdding] = useState(false);

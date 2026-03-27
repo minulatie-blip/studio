@@ -1,17 +1,20 @@
 import type {Metadata} from 'next';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster";
+import { use } from "react";
 
 export const metadata: Metadata = {
   title: 'VibeConnect - Modern Online Chat',
   description: 'Connect, chat, and find new vibes instantly.',
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
+export default function RootLayout(props: {
   children: React.ReactNode;
-}>) {
+  params: Promise<any>;
+}) {
+  const _params = use(props.params);
+  const { children } = props;
+
   return (
     <html lang="en" className="dark">
       <head>

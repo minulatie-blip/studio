@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, use } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { useLocalUser, UserProfile, Gender } from "@/hooks/use-local-user";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,12 @@ import { generateUserProfileAvatar } from "@/ai/flows/generate-user-profile-avat
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
-export default function ProfilePage() {
+export default function ProfilePage(props: {
+  params: Promise<any>;
+  searchParams: Promise<any>;
+}) {
+  const _params = use(props.params);
+  const _searchParams = use(props.searchParams);
   const { user, saveUser, logout, loading } = useLocalUser();
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState("");
