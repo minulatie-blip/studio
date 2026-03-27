@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, use, useEffect } from "react";
@@ -9,14 +10,14 @@ import { collection, addDoc, serverTimestamp, doc, query, where, getDocs, limit,
 import { generateDemoUserForMatching } from "@/ai/flows/generate-demo-user-for-matching";
 import { useToast } from "@/hooks/use-toast";
 import { MessageCircle, Loader2, Video, Sparkles, RefreshCw } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
 export default function ChatPage(props: {
   params: Promise<any>;
   searchParams: Promise<any>;
 }) {
-  const _params = use(props.params);
+  const params = use(props.params);
   const searchParams = use(props.searchParams);
   const { user, isUserLoading } = useUser();
   const db = useFirestore();
@@ -40,7 +41,7 @@ export default function ChatPage(props: {
     } else if (mode === 'live' && user && db && !partner && !isMatching) {
       handleMatch(true);
     }
-  }, [searchParams, user, db]);
+  }, [searchParams, user, db, mode, partner, isMatching]);
 
   const initializeDirectChat = async (targetUid: string, initialMsg?: string) => {
     setIsInitializing(true);

@@ -6,7 +6,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Video, MessageCircle, Trash2, Search, Sparkles, Loader2, Zap } from "lucide-react";
+import { Video, MessageCircle, Trash2, Search, Zap, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
@@ -19,7 +19,8 @@ export default function FriendsPage(props: {
   params: Promise<any>;
   searchParams: Promise<any>;
 }) {
-  const _params = use(props.params);
+  const params = use(props.params);
+  const searchParams = use(props.searchParams);
   const { user, isUserLoading } = useUser();
   const db = useFirestore();
   const router = useRouter();

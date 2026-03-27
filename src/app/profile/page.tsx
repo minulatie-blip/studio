@@ -9,10 +9,10 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Edit2, Save, LogOut, RefreshCw, User, Mail, Lock, Phone, Upload, Image as ImageIcon } from "lucide-react";
+import { Edit2, LogOut, RefreshCw, Mail, Lock, Phone, Upload, Image as ImageIcon } from "lucide-react";
 import { generateUserProfileAvatar } from "@/ai/flows/generate-user-profile-avatar";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -24,7 +24,8 @@ export default function ProfilePage(props: {
   params: Promise<any>;
   searchParams: Promise<any>;
 }) {
-  const _params = use(props.params);
+  const params = use(props.params);
+  const searchParams = use(props.searchParams);
   const { user, isUserLoading } = useUser();
   const db = useFirestore();
   const auth = useAuth();
@@ -114,7 +115,6 @@ export default function ProfilePage(props: {
       const lowQualityDataUrl = await compressImage(file);
       const userRef = doc(db, "users", user.uid);
       
-      // Fixed: Include 'id' field required by security rules during potential 'create' on setDoc
       setDocumentNonBlocking(userRef, {
         id: user.uid,
         avatarUrl: lowQualityDataUrl,
@@ -172,14 +172,13 @@ export default function ProfilePage(props: {
     try {
       const docRef = doc(db, "users", user.uid);
       const updates = {
-        id: user.uid, // Mandatory for security rules
+        id: user.uid,
         username: editName,
         gender: editGender,
         phoneNumber: editPhone,
         updatedAt: serverTimestamp(),
       };
       
-      // Using setDocumentNonBlocking with merge: true is safer for "upsert"
       setDocumentNonBlocking(docRef, updates, { merge: true });
       
       setProfile((prev: any) => ({ ...prev, ...updates }));
@@ -202,9 +201,8 @@ export default function ProfilePage(props: {
       });
       
       const userRef = doc(db, "users", user.uid);
-      // Using setDocumentNonBlocking with merge: true is safer for "upsert"
       setDocumentNonBlocking(userRef, { 
-        id: user.uid, // Mandatory for security rules
+        id: user.uid,
         avatarUrl: avatarResult.avatarDataUri,
         updatedAt: serverTimestamp()
       }, { merge: true });

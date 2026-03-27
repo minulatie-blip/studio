@@ -4,7 +4,7 @@
 import { use, useState } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
-import { MessageCircle, Sparkles, Zap, ShieldCheck, Users, Hand, MessageSquare } from "lucide-react";
+import { Sparkles, Zap, ShieldCheck, Users, Hand, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
@@ -17,8 +17,8 @@ export default function Home(props: {
   params: Promise<any>;
   searchParams: Promise<any>;
 }) {
-  const _params = use(props.params);
-  const _searchParams = use(props.searchParams);
+  const params = use(props.params);
+  const searchParams = use(props.searchParams);
   const { user } = useUser();
   const db = useFirestore();
   const router = useRouter();
@@ -92,7 +92,7 @@ export default function Home(props: {
           </div>
         </div>
 
-        {/* Live Users Section - Enhanced with compact cards & action buttons */}
+        {/* Live Users Section */}
         <div className="w-full mb-24">
           <div className="flex items-center justify-between mb-8 border-b pb-4">
             <div className="flex items-center gap-2">
