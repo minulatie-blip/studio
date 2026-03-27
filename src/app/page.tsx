@@ -1,16 +1,17 @@
 
 "use client";
 
-import { use } from "react";
+import { use, useState } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
-import { MessageCircle, Sparkles, Zap, ShieldCheck, Users, Globe } from "lucide-react";
+import { MessageCircle, Sparkles, Zap, ShieldCheck, Users, Hand, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, query, orderBy, limit } from "firebase/firestore";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
 
 export default function Home(props: {
   params: Promise<any>;
@@ -21,13 +22,32 @@ export default function Home(props: {
   const { user } = useUser();
   const db = useFirestore();
   const router = useRouter();
+  const { toast } = useToast();
 
   const usersQuery = useMemoFirebase(() => {
     if (!db) return null;
-    return query(collection(db, "users"), orderBy("updatedAt", "desc"), limit(12));
+    return query(collection(db, "users"), orderBy("updatedAt", "desc"), limit(24));
   }, [db]);
 
   const { data: liveUsers, isLoading: usersLoading } = useCollection(usersQuery);
+
+  const handleSayHi = (targetUser: any) => {
+    if (!user) {
+      toast({ title: "Auth Required", description: "Please sign in to say hi!" });
+      router.push("/profile");
+      return;
+    }
+    toast({ title: "Wave Sent!", description: `Sending a 'Hi' to ${targetUser.username}...` });
+    router.push(`/chat?uid=${targetUser.id}&msg=Hi! 👋`);
+  };
+
+  const handleChat = (targetUser: any) => {
+    if (!user) {
+      router.push("/profile");
+      return;
+    }
+    router.push(`/chat?uid=${targetUser.id}`);
+  };
 
   return (
     <div className="min-h-screen pb-20 md:pb-0 md:pt-20">
@@ -38,16 +58,16 @@ export default function Home(props: {
         <div className="text-center mb-16">
           <div className="mb-6 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary font-medium text-sm animate-bounce">
             <Sparkles className="w-4 h-4" />
-            <span>New connections are waiting</span>
+            <span>Real people, real vibes</span>
           </div>
           
           <h1 className="text-5xl md:text-7xl font-headline font-bold mb-6 tracking-tight leading-tight">
-            Find Your Next <br />
-            <span className="text-primary italic">Great Connection</span>
+            Connect with <br />
+            <span className="text-primary italic">Live Vibes</span>
           </h1>
           
           <p className="text-xl text-muted-foreground mb-10 max-w-2xl mx-auto leading-relaxed">
-            The modern platform to chat randomly, meet new people, and grow your friend list instantly with VibeConnect.
+            Instant real-time chat, video calls, and meaningful connections. Find your next great vibe today.
           </p>
 
           <div className="flex flex-col sm:flex-row gap-4 justify-center w-full sm:w-auto">
@@ -56,8 +76,8 @@ export default function Home(props: {
               className="h-16 px-10 text-lg font-bold rounded-2xl shadow-xl shadow-primary/20 transition-transform active:scale-95 gradient-bg"
               onClick={() => router.push("/chat")}
             >
-              <MessageCircle className="mr-2 h-6 w-6" />
-              Chat Online Now
+              <Zap className="mr-2 h-6 w-6" />
+              Quick Match
             </Button>
             <Button 
               variant="outline" 
@@ -65,53 +85,78 @@ export default function Home(props: {
               className="h-16 px-10 text-lg font-bold rounded-2xl border-2"
               asChild
             >
-              <Link href="/profile">
-                {user ? "View My Profile" : "Create Profile"}
+              <Link href="/friends">
+                My Connections
               </Link>
             </Button>
           </div>
         </div>
 
-        {/* Live Users Section */}
+        {/* Live Users Section - Enhanced with compact cards & action buttons */}
         <div className="w-full mb-24">
-          <div className="flex items-center justify-between mb-8">
+          <div className="flex items-center justify-between mb-8 border-b pb-4">
             <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse" />
-              <h2 className="text-2xl font-headline font-bold">Live Vibes</h2>
+              <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse shadow-[0_0_10px_rgba(34,197,94,0.6)]" />
+              <h2 className="text-2xl font-headline font-bold">People Online</h2>
             </div>
-            <Link href="/chat" className="text-primary text-sm font-bold hover:underline">See all activity</Link>
+            <span className="text-muted-foreground text-sm font-medium">{liveUsers?.length || 0} active now</span>
           </div>
 
           {usersLoading ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6">
               {[...Array(6)].map((_, i) => (
-                <div key={i} className="aspect-square rounded-3xl bg-muted animate-pulse" />
+                <div key={i} className="bg-card rounded-3xl p-4 aspect-[4/5] animate-pulse" />
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
-              {liveUsers?.map((u) => (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6">
+              {liveUsers?.filter(u => u.id !== user?.uid).map((u) => (
                 <div 
                   key={u.id} 
-                  className="group relative aspect-square rounded-3xl overflow-hidden cursor-pointer hover:ring-4 ring-primary/20 transition-all"
-                  onClick={() => router.push(`/chat`)}
+                  className="group relative bg-card rounded-3xl border border-border/50 hover:border-primary/50 transition-all hover:shadow-xl hover:shadow-primary/5 p-3 flex flex-col"
                 >
-                  <Avatar className="w-full h-full rounded-none">
-                    <AvatarImage src={u.avatarUrl} className="object-cover" />
-                    <AvatarFallback className="text-2xl">{u.username?.charAt(0)}</AvatarFallback>
-                  </Avatar>
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-60 group-hover:opacity-80 transition-opacity" />
-                  <div className="absolute bottom-3 left-3 right-3 text-white">
-                    <p className="font-bold text-sm truncate">{u.username}</p>
-                    <div className="flex items-center gap-1.5 mt-1">
+                  {/* Profile Header */}
+                  <div className="relative aspect-square rounded-2xl overflow-hidden mb-3">
+                    <Avatar className="w-full h-full rounded-none">
+                      <AvatarImage src={u.avatarUrl} className="object-cover" />
+                      <AvatarFallback className="text-2xl">{u.username?.charAt(0)}</AvatarFallback>
+                    </Avatar>
+                    <div className="absolute top-2 right-2">
                       <div className={cn(
-                        "w-2 h-2 rounded-full",
-                        u.isOnline ? "bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.8)]" : "bg-zinc-500"
+                        "w-2.5 h-2.5 rounded-full border-2 border-card",
+                        u.isOnline ? "bg-green-500 online-pulse" : "bg-zinc-500"
                       )} />
-                      <span className="text-[10px] font-medium opacity-80 uppercase tracking-tighter">
-                        {u.isOnline ? "Online" : "Away"}
-                      </span>
                     </div>
+                  </div>
+
+                  {/* Info */}
+                  <div className="px-1 mb-4 flex-1">
+                    <p className="font-bold text-sm truncate">{u.username}</p>
+                    <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-tighter">
+                      {u.gender || "Viber"}
+                    </p>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex gap-2">
+                    <Button 
+                      onClick={() => handleSayHi(u)}
+                      variant="secondary" 
+                      size="sm" 
+                      className="flex-1 h-8 rounded-xl text-[10px] font-bold"
+                    >
+                      <Hand className="w-3 h-3 mr-1" />
+                      Hi
+                    </Button>
+                    <Button 
+                      onClick={() => handleChat(u)}
+                      variant="default" 
+                      size="sm" 
+                      className="flex-1 h-8 rounded-xl text-[10px] font-bold gradient-bg border-none"
+                    >
+                      <MessageSquare className="w-3 h-3 mr-1" />
+                      Chat
+                    </Button>
                   </div>
                 </div>
               ))}

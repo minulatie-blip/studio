@@ -1,15 +1,16 @@
+
 "use client";
 
-import { useState, use } from "react";
+import { useState, use, useEffect } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { ChatInterface } from "@/components/chat/ChatInterface";
 import { Button } from "@/components/ui/button";
 import { useUser, useFirestore } from "@/firebase";
-import { collection, addDoc, serverTimestamp, doc, setDoc } from "firebase/firestore";
+import { collection, addDoc, serverTimestamp, doc, setDoc, query, where, getDocs, limit, getDoc } from "firebase/firestore";
 import { generateDemoUserForMatching } from "@/ai/flows/generate-demo-user-for-matching";
 import { useToast } from "@/hooks/use-toast";
-import { MessageCircle, RefreshCw, Zap, Sparkles } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { MessageCircle, RefreshCw, Zap, Sparkles, Loader2 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { addDocumentNonBlocking, setDocumentNonBlocking } from "@/firebase/non-blocking-updates";
 
 export default function ChatPage(props: {
@@ -17,13 +18,97 @@ export default function ChatPage(props: {
   searchParams: Promise<any>;
 }) {
   const _params = use(props.params);
+  const searchParams = use(props.searchParams);
   const { user, isUserLoading } = useUser();
   const db = useFirestore();
   const [partner, setPartner] = useState<any>(null);
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [isMatching, setIsMatching] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(false);
   const { toast } = useToast();
   const router = useRouter();
+
+  // Handle direct navigation from Home screen (uid query param)
+  useEffect(() => {
+    const targetUid = searchParams.uid;
+    const initialMsg = searchParams.msg;
+
+    if (targetUid && user && db && !partner && !isMatching) {
+      const initializeDirectChat = async () => {
+        setIsInitializing(true);
+        try {
+          // 1. Fetch partner data
+          const userSnap = await getDoc(doc(db, "users", targetUid));
+          if (!userSnap.exists()) {
+            toast({ variant: "destructive", title: "User Not Found" });
+            return;
+          }
+          const partnerData = { ...userSnap.data(), id: targetUid };
+
+          // 2. Check for existing active session
+          const sessionsRef = collection(db, "chatSessions");
+          const q = query(
+            sessionsRef,
+            where("user1Id", "in", [user.uid, targetUid]),
+            where("isActive", "==", true),
+            limit(10)
+          );
+          
+          const sessionSnap = await getDocs(q);
+          let sessionId = null;
+          
+          // Find if there's a session specifically between these two
+          const existing = sessionSnap.docs.find(d => {
+            const data = d.data();
+            return (data.user1Id === user.uid && data.user2Id === targetUid) ||
+                   (data.user1Id === targetUid && data.user2Id === user.uid);
+          });
+
+          if (existing) {
+            sessionId = existing.id;
+          } else {
+            // 3. Create new session if none exists
+            const newSession = await addDoc(collection(db, "chatSessions"), {
+              user1Id: user.uid,
+              user2Id: targetUid,
+              partnerInfo: {
+                username: partnerData.username,
+                avatarUrl: partnerData.avatarUrl,
+                gender: partnerData.gender
+              },
+              startTime: serverTimestamp(),
+              isActive: true
+            });
+            sessionId = newSession.id;
+
+            // 4. Send initial message if provided (e.g., "Hi!")
+            if (initialMsg) {
+              addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), {
+                id: Math.random().toString(36).slice(2),
+                chatSessionId: sessionId,
+                senderId: user.uid,
+                content: initialMsg,
+                timestamp: serverTimestamp(),
+                type: "text",
+                isRead: false,
+                chatSessionUser1Id: user.uid,
+                chatSessionUser2Id: targetUid
+              });
+            }
+          }
+
+          setPartner(partnerData);
+          setCurrentSessionId(sessionId);
+        } catch (error: any) {
+          toast({ variant: "destructive", title: "Connection Error", description: error.message });
+        } finally {
+          setIsInitializing(false);
+        }
+      };
+
+      initializeDirectChat();
+    }
+  }, [searchParams, user, db]);
 
   const handleMatch = async () => {
     if (!user || !db) return;
@@ -54,19 +139,18 @@ export default function ChatPage(props: {
   const handleAddFriend = async (p: any) => {
     if (!user || !db) return;
     try {
-      // Use setDoc with friend ID as document ID to match rule expectations
       const friendshipRef = doc(db, "users", user.uid, "friendships", p.id);
       setDocumentNonBlocking(friendshipRef, {
         id: p.id,
-        userId: user.uid, // Required by security rules
+        userId: user.uid,
         friendId: p.id,
-        name: p.username,
+        name: p.username || p.name,
         avatarUrl: p.avatarUrl,
         gender: p.gender,
         createdAt: serverTimestamp()
       }, { merge: true });
       
-      toast({ title: "Friend Added", description: `${p.username} is now in your list!` });
+      toast({ title: "Friend Added", description: `${p.username || p.name} is now in your list!` });
     } catch (error: any) {
       toast({ variant: "destructive", title: "Error", description: error.message });
     }
@@ -94,7 +178,12 @@ export default function ChatPage(props: {
     <div className="min-h-screen bg-background pb-20 md:pt-20">
       <Navbar />
       <main className="max-w-xl mx-auto px-4 py-8 h-full flex flex-col justify-center">
-        {!partner && !isMatching ? (
+        {isInitializing ? (
+          <div className="text-center space-y-4">
+            <Loader2 className="w-12 h-12 animate-spin text-primary mx-auto" />
+            <p className="text-muted-foreground font-medium">Establishing connection...</p>
+          </div>
+        ) : !partner && !isMatching ? (
           <div className="text-center space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <div className="relative inline-block">
               <div className="absolute inset-0 bg-primary/20 blur-3xl rounded-full" />
@@ -132,7 +221,7 @@ export default function ChatPage(props: {
           <ChatInterface 
             partner={partner} 
             sessionId={currentSessionId!}
-            onEndChat={() => { setPartner(null); setCurrentSessionId(null); }} 
+            onEndChat={() => { setPartner(null); setCurrentSessionId(null); router.replace('/chat'); }} 
             onAddFriend={handleAddFriend}
           />
         )}
