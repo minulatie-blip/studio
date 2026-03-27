@@ -45,6 +45,14 @@
         "phoneNumber": {
           "type": "string",
           "description": "Optional phone number for the user."
+        },
+        "isPhonePublic": {
+          "type": "boolean",
+          "description": "Flag indicating if the user's phone number is visible to others."
+        },
+        "isBlocked": {
+          "type": "boolean",
+          "description": "Indicates if the user has been banned for policy violations."
         }
       },
       "required": [
@@ -267,6 +275,6 @@
         }
       }
     ],
-    "reasoning": "The Firestore data structure for VibeConnect is designed with strong emphasis on Authorization Independence, Structural Segregation, and clear Access Modeling to ensure security, scalability, and debuggability. \n\n1.  **User Profiles (`/users/{userId}`):** User profiles are stored in a top-level collection, with the document ID (`{userId}`) directly corresponding to the Firebase Authentication UID. This structure provides explicit path-based ownership, making security rules for `UserProfile` simple (e.g., `request.auth.uid == userId` for writes). For listing profiles (e.g., for smart matching), specific fields can be made readable to all authenticated users, while sensitive fields remain protected. This collection also accommodates flags like `isDemoUser` and essential profile data like `username`, `gender`, `avatarUrl`, and `phoneNumber` which are directly addressable by the authenticated user.\n\n2.  **Chat Sessions (`/chatSessions/{chatSessionId}`):** Chat sessions are stored in a top-level collection. Each `ChatSession` document explicitly includes `user1Id` and `user2Id`. This is crucial for **Authorization Independence** because it allows security rules to authorize access to a chat session by checking if `request.auth.uid` matches either `user1Id` or `user2Id` *without* needing to perform a `get()` operation on a parent document. This enables atomic operations and simplifies rule debugging. For **QAPs**, users can efficiently query their active or past chat sessions by performing a `list` operation with a `where` clause on `user1Id` or `user2Id` matching their `request.auth.uid`. Firebase indexes will be necessary to support these queries efficiently.\n\n3.  **Messages (`/chatSessions/{chatSessionId}/messages/{messageId}`):** Messages are stored as a subcollection under their respective `ChatSession`. To maintain **Authorization Independence** and prevent costly `get()` calls in security rules, each `Message` document will **denormalize** the `user1Id` and `user2Id` from its parent `ChatSession` (e.g., as `chatSessionUser1Id` and `chatSessionUser2Id`). This allows message-level rules to directly verify if `request.auth.uid` is a participant in the chat session without needing to read the parent `ChatSession` document. The `senderId` is also part of the `Message` schema, further clarifying intent. For **QAPs**, users can `list` messages within a specific chat session efficiently if they are authorized participants, leveraging the denormalized participant IDs in rules.\n\n4.  **Friendships (`/users/{userId}/friendships/{friendId}`):** Friendships are implemented as subcollections under each user's profile. This means that if User A is friends with User B, there will be a document in `/users/A/friendships/B` and another in `/users/B/friendships/A`. This **denormalized** approach provides efficient **QAPs** by allowing a user to easily `list` all their friends by querying their specific `/users/{userId}/friendships` subcollection. The `friendId` is used as the document ID for simplicity, and the document contains the necessary `friendId` and `createdAt` fields. Authorization is straightforward: `request.auth.uid == userId` for accessing one's own friendship list."
+    "reasoning": "The Firestore data structure for VibeConnect is designed with strong emphasis on Authorization Independence, Structural Segregation, and clear Access Modeling to ensure security, scalability, and debuggability."
   }
 }

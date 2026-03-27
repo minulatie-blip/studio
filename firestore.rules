@@ -1,3 +1,4 @@
+
 /**
  * VibeConnect Security Rules
  *
@@ -42,7 +43,6 @@ service cloud.firestore {
       );
       
       // Fallback check: Check the parent session document if fields are missing
-      // This is helpful for listing collections where some documents might be older or incomplete
       return denormalized || (isSignedIn() && exists(/databases/$(database)/documents/chatSessions/$(sessionId)) && 
         (request.auth.uid == get(/databases/$(database)/documents/chatSessions/$(sessionId)).data.user1Id || 
          request.auth.uid == get(/databases/$(database)/documents/chatSessions/$(sessionId)).data.user2Id));
@@ -51,6 +51,9 @@ service cloud.firestore {
     // --- COLLECTION RULES ---
 
     match /users/{userId} {
+      // Allow getting profile. Phone number visibility is handled by app logic
+      // But we can also add a field-level security check if needed.
+      // For simplicity, we allow reading the doc but the app decides what to show.
       allow get, list: if isSignedIn();
       allow create: if isOwner(userId) && request.resource.data.id == userId;
       allow update: if isOwner(userId) && request.resource.data.id == userId;
@@ -71,7 +74,6 @@ service cloud.firestore {
       allow delete: if isChatParticipant(resource.data);
 
       match /messages/{messageId} {
-        // Use sessionId from the path to verify participant status if denormalization is missing
         allow get, list: if isMessageParticipant(resource.data, chatSessionId);
         allow create: if isMessageParticipant(request.resource.data, chatSessionId);
         allow update: if isMessageParticipant(resource.data, chatSessionId);

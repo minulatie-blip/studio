@@ -4,7 +4,7 @@
 import { use, useState } from "react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/button";
-import { Sparkles, Zap, ShieldCheck, Users, Hand, MessageSquare } from "lucide-react";
+import { Sparkles, Zap, ShieldCheck, Users, Hand, MessageSquare, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useUser, useFirestore, useCollection, useMemoFirebase } from "@/firebase";
@@ -17,7 +17,7 @@ export default function Home(props: {
   params: Promise<any>;
   searchParams: Promise<any>;
 }) {
-  // Properly unwrap searchParams for Next.js 15
+  const unwrappedParams = use(props.params);
   const unwrappedSearchParams = use(props.searchParams);
   const { user } = useUser();
   const db = useFirestore();
@@ -73,7 +73,7 @@ export default function Home(props: {
           <div className="flex flex-col sm:flex-row gap-4 justify-center w-full sm:w-auto">
             <Button 
               size="lg" 
-              className="h-16 px-10 text-lg font-bold rounded-2xl shadow-xl shadow-primary/20 transition-transform active:scale-95 gradient-bg"
+              className="h-16 px-10 text-lg font-bold rounded-2xl shadow-xl shadow-primary/20 transition-transform active:scale-95 gradient-bg border-none"
               onClick={() => router.push("/chat")}
             >
               <Zap className="mr-2 h-6 w-6" />
@@ -116,11 +116,17 @@ export default function Home(props: {
                   className="group relative bg-card rounded-3xl border border-border/50 hover:border-primary/50 transition-all hover:shadow-xl hover:shadow-primary/5 p-3 flex flex-col"
                 >
                   {/* Profile Header */}
-                  <div className="relative aspect-square rounded-2xl overflow-hidden mb-3">
-                    <Avatar className="w-full h-full rounded-none">
+                  <div 
+                    className="relative aspect-square rounded-2xl overflow-hidden mb-3 cursor-pointer group"
+                    onClick={() => router.push(`/users/${u.id}`)}
+                  >
+                    <Avatar className="w-full h-full rounded-none transition-transform group-hover:scale-110 duration-500">
                       <AvatarImage src={u.avatarUrl} className="object-cover" />
                       <AvatarFallback className="text-2xl">{u.username?.charAt(0)}</AvatarFallback>
                     </Avatar>
+                    <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <ExternalLink className="text-white w-6 h-6" />
+                    </div>
                     <div className="absolute top-2 right-2">
                       <div className={cn(
                         "w-2.5 h-2.5 rounded-full border-2 border-card",
@@ -132,9 +138,12 @@ export default function Home(props: {
                   {/* Info */}
                   <div className="px-1 mb-4 flex-1">
                     <p className="font-bold text-sm truncate">{u.username}</p>
-                    <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-tighter">
-                      {u.gender || "Viber"}
-                    </p>
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-tighter">
+                        {u.gender || "Viber"}
+                      </p>
+                      {u.isPhonePublic && <Phone className="w-2.5 h-2.5 text-primary" />}
+                    </div>
                   </div>
 
                   {/* Actions */}
@@ -194,3 +203,5 @@ export default function Home(props: {
     </div>
   );
 }
+
+import { Phone } from "lucide-react";
