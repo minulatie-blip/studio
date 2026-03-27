@@ -1,10 +1,8 @@
+
 'use server';
 /**
  * @fileOverview This file contains the Genkit flow for generating a unique user profile avatar.
- *
- * - generateUserProfileAvatar - A function that generates a user profile avatar based on provided details.
- * - GenerateUserProfileAvatarInput - The input type for the generateUserProfileAvatar function.
- * - GenerateUserProfileAvatarOutput - The return type for the generateUserProfileAvatar function.
+ * Includes fallback logic for quota issues.
  */
 
 import {ai} from '@/ai/genkit';
@@ -25,9 +23,7 @@ const GenerateUserProfileAvatarOutputSchema = z
   .object({
     avatarDataUri: z
       .string()
-      .describe(
-        "A data URI of the generated profile avatar that must include a MIME type and use Base64 encoding. Expected format: 'data:<mimetype>;base64,<encoded_data>'."
-      ),
+      .describe("A data URI or URL of the generated profile avatar."),
   })
   .describe('Output containing the generated user profile avatar data URI.');
 export type GenerateUserProfileAvatarOutput = z.infer<
@@ -56,17 +52,20 @@ const generateUserProfileAvatarFlow = ai.defineFlow(
       promptText += ` The avatar should be suitable for a ${input.gender} user.`;
     }
 
-    const {media} = await ai.generate({
-      model: 'googleai/imagen-4.0-fast-generate-001',
-      prompt: promptText,
-    });
+    try {
+      const {media} = await ai.generate({
+        model: 'googleai/imagen-4.0-fast-generate-001',
+        prompt: promptText,
+      });
 
-    if (!media || !media.url) {
-      throw new Error('Failed to generate avatar image.');
+      if (!media || !media.url) throw new Error('Generation failed');
+      return { avatarDataUri: media.url };
+    } catch (error) {
+      // Fallback to high quality placeholder if GenAI fails
+      const seed = input.username || Math.random().toString(36).substring(7);
+      return {
+        avatarDataUri: `https://picsum.photos/seed/${seed}/400/400`
+      };
     }
-
-    return {
-      avatarDataUri: media.url,
-    };
   }
 );

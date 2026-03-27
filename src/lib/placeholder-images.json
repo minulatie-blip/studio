@@ -1,3 +1,22 @@
 {
-  "placeholderImages": []
+  "placeholderImages": [
+    {
+      "id": "avatar-1",
+      "description": "Diverse Male Avatar",
+      "imageUrl": "https://picsum.photos/seed/m1/400/400",
+      "imageHint": "man portrait"
+    },
+    {
+      "id": "avatar-2",
+      "description": "Diverse Female Avatar",
+      "imageUrl": "https://picsum.photos/seed/f1/400/400",
+      "imageHint": "woman portrait"
+    },
+    {
+      "id": "avatar-3",
+      "description": "Abstract Tech Avatar",
+      "imageUrl": "https://picsum.photos/seed/a1/400/400",
+      "imageHint": "abstract user"
+    }
+  ]
 }
