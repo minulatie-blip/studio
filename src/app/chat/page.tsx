@@ -16,8 +16,11 @@ export default function ChatPage(props: {
   params: Promise<any>;
   searchParams: Promise<any>;
 }) {
-  const params = use(props.params);
-  const searchParams = use(props.searchParams);
+  const unwrappedSearchParams = use(props.searchParams);
+  const targetUid = unwrappedSearchParams.uid;
+  const initialMsg = unwrappedSearchParams.msg;
+  const mode = unwrappedSearchParams.mode;
+
   const { user, isUserLoading } = useUser();
   const db = useFirestore();
   const [partner, setPartner] = useState<any>(null);
@@ -27,30 +30,24 @@ export default function ChatPage(props: {
   const { toast } = useToast();
   const router = useRouter();
 
-  // Mode determines if we should auto-start video
-  const mode = searchParams.mode;
-
   // Handle direct navigation or "Live" mode initialization
   useEffect(() => {
-    const targetUid = searchParams.uid;
-    const initialMsg = searchParams.msg;
-
     if (targetUid && user && db && !partner && !isMatching) {
       initializeDirectChat(targetUid, initialMsg);
     } else if (mode === 'live' && user && db && !partner && !isMatching) {
       handleMatch(true);
     }
-  }, [searchParams, user, db, mode, partner, isMatching]);
+  }, [targetUid, initialMsg, mode, user, db, partner, isMatching]);
 
-  const initializeDirectChat = async (targetUid: string, initialMsg?: string) => {
+  const initializeDirectChat = async (uid: string, msg?: string) => {
     setIsInitializing(true);
     try {
-      const userSnap = await getDoc(doc(db, "users", targetUid));
+      const userSnap = await getDoc(doc(db, "users", uid));
       if (!userSnap.exists()) {
         toast({ variant: "destructive", title: "User Not Found" });
         return;
       }
-      const partnerData = { ...userSnap.data(), id: targetUid };
+      const partnerData = { ...userSnap.data(), id: uid };
 
       const sessionsRef = collection(db, "chatSessions");
       const q = query(
@@ -65,7 +62,7 @@ export default function ChatPage(props: {
       
       const existing = sessionSnap.docs.find(d => {
         const data = d.data();
-        return (data.user1Id === targetUid || data.user2Id === targetUid);
+        return (data.user1Id === uid || data.user2Id === uid);
       });
 
       if (existing) {
@@ -73,8 +70,8 @@ export default function ChatPage(props: {
       } else {
         const newSession = await addDoc(collection(db, "chatSessions"), {
           user1Id: user!.uid,
-          user2Id: targetUid,
-          participants: [user!.uid, targetUid],
+          user2Id: uid,
+          participants: [user!.uid, uid],
           partnerInfo: {
             username: partnerData.username,
             avatarUrl: partnerData.avatarUrl,
@@ -85,17 +82,17 @@ export default function ChatPage(props: {
         });
         sessionId = newSession.id;
 
-        if (initialMsg) {
+        if (msg) {
           addDocumentNonBlocking(collection(db, "chatSessions", sessionId, "messages"), {
             id: Math.random().toString(36).slice(2),
             chatSessionId: sessionId,
             senderId: user!.uid,
-            content: initialMsg,
+            content: msg,
             timestamp: serverTimestamp(),
             type: "text",
             isRead: false,
             chatSessionUser1Id: user!.uid,
-            chatSessionUser2Id: targetUid
+            chatSessionUser2Id: uid
           });
         }
       }
@@ -116,12 +113,10 @@ export default function ChatPage(props: {
     setCurrentSessionId(null);
     
     try {
-      // 1. Get current user's gender
       const userSnap = await getDoc(doc(db, "users", user.uid));
       const currentUserData = userSnap.data();
       const targetGender = currentUserData?.gender === "Male" ? "Female" : "Male";
 
-      // 2. Query for real users of the opposite gender
       const usersRef = collection(db, "users");
       const q = query(
         usersRef, 
@@ -134,7 +129,6 @@ export default function ChatPage(props: {
       let partnerData: any = null;
       let partnerId: string = "";
 
-      // Filter current user out in-memory
       const availablePartners = querySnap.docs.filter(d => d.id !== user.uid);
 
       if (availablePartners.length > 0) {

@@ -17,8 +17,8 @@ export default function Home(props: {
   params: Promise<any>;
   searchParams: Promise<any>;
 }) {
-  const params = use(props.params);
-  const searchParams = use(props.searchParams);
+  // Properly unwrap searchParams for Next.js 15
+  const unwrappedSearchParams = use(props.searchParams);
   const { user } = useUser();
   const db = useFirestore();
   const router = useRouter();
