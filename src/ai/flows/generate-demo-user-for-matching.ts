@@ -2,7 +2,7 @@
 'use server';
 /**
  * @fileOverview This file implements a Genkit flow for generating a realistic demo user profile.
- * Handles rate limits by falling back to high-quality placeholders.
+ * Handles rate limits by falling back to high-quality placeholders and pre-defined personas.
  */
 
 import { ai } from '@/ai/genkit';
@@ -31,6 +31,17 @@ const generateUserPersonaPrompt = ai.definePrompt({
   }`,
 });
 
+const fallbackPersonas: { username: string; gender: 'Male' | 'Female' }[] = [
+  { username: "VibeExplorer", gender: "Female" },
+  { username: "SunnyVibes", gender: "Female" },
+  { username: "OceanDreamer", gender: "Female" },
+  { username: "MidnightStar", gender: "Female" },
+  { username: "DesertSky", gender: "Male" },
+  { username: "UrbanEcho", gender: "Male" },
+  { username: "PixelArtisan", gender: "Male" },
+  { username: "CodeWizard", gender: "Male" },
+];
+
 const generateDemoUserForMatchingFlow = ai.defineFlow(
   {
     name: 'generateDemoUserForMatchingFlow',
@@ -38,10 +49,18 @@ const generateDemoUserForMatchingFlow = ai.defineFlow(
     outputSchema: GenerateDemoUserForMatchingOutputSchema,
   },
   async () => {
-    const { output: persona } = await generateUserPersonaPrompt({});
+    let persona;
+    
+    try {
+      const { output } = await generateUserPersonaPrompt({});
+      persona = output;
+    } catch (error) {
+      console.warn('Persona generation failed, using fallback:', error);
+      persona = fallbackPersonas[Math.floor(Math.random() * fallbackPersonas.length)];
+    }
 
     if (!persona || !persona.username || !persona.gender) {
-      throw new Error('Failed to generate user persona.');
+      persona = fallbackPersonas[Math.floor(Math.random() * fallbackPersonas.length)];
     }
 
     const { username, gender } = persona;
@@ -64,7 +83,7 @@ const generateDemoUserForMatchingFlow = ai.defineFlow(
       if (!media || !media.url) throw new Error('Generation failed');
       avatarUrl = media.url;
     } catch (error) {
-      // Fallback to picsum if quota is hit
+      // Fallback to picsum if quota is hit or generation fails
       const seed = Math.random().toString(36).substring(7);
       avatarUrl = `https://picsum.photos/seed/${seed}/400/400`;
     }
